@@ -2466,6 +2466,8 @@ model ProductionBatch {
   rcnReceipts RcnReceipt[]
   sizingChecks SizingCheck[]
   lots        FactoryLot[]
+  dayEnds     DayEndWeight[]
+  takeOuts    ProductionBinTakeOut[]
 
   @@unique([warehouse, name])
   @@index([warehouse])
@@ -2535,6 +2537,10 @@ model RcnPallet {
   rcnReceipt   RcnReceipt @relation(fields: [rcnReceiptId], references: [id], onDelete: Restrict)
   grossKg      String
   bags         String
+  /// The bags' weight in kg, as production types it (user, 1 Dec 2026: "Bags Weight (kg) should be manual"). Null on a
+  /// pallet weighed before then, and on an uploaded row that left it blank: those count the tally sheet's own =J*0.65
+  /// (contract domain/rcnWeighing.ts palletBagsKg). Never filled in after the fact.
+  bagsKg       String?
   factoryBin   String
   weighedById  String
   weighedBy    User       @relation("RcnPalletWeigher", fields: [weighedById], references: [id])
@@ -2560,6 +2566,58 @@ model RcnEmptyPalletStack {
 /// Admin's own is "approved" as saved. The receipt's status is derived from these (contract rcnReceipt.ts);
 /// a re-check after a hold is a new row, so the earlier one stays as history. Numbers kept as typed; KOR is
 /// calculated from the grams, never stored.
+/// A day's closing weights for one production bin (production meeting 18 Nov 2026, "Track Empty Pallet Weights": "selectable
+/// by date and production bin"; built 1 Dec 2026). The empty pallets are gathered through the day and weighed together, and
+/// the dust and voids come out in cleaning at day end. Every load whose pallets went into this bin that day shares the empty
+/// pallets by its gross (contract domain/dayEndWeights.ts). Saved, those loads' nets leave their warehouse bins and are in the
+/// production bin; the dust and voids leave the production bin.
+model DayEndWeight {
+  batchCode  String
+  batch      ProductionBatch     @relation(fields: [batchCode], references: [code])
+  /// The loads' date (ISO), the day the pallets were weighed.
+  date       String
+  /// The production bin, in capitals (ANA-10).
+  factoryBin String
+  /// Kg, as typed; null is "not recorded", not 0.
+  dustKg     String?
+  voidsKg    String?
+  savedById  String
+  savedBy    User                @relation("DayEndSaver", fields: [savedById], references: [id])
+  savedAt    DateTime            @default(now())
+  emptyPallets DayEndPalletStack[]
+
+  @@id([batchCode, date, factoryBin])
+}
+
+/// One weighing of the day's empty pallets (they are weighed in stacks, 10–15 at a time).
+model DayEndPalletStack {
+  id         Int          @id @default(autoincrement())
+  batchCode  String
+  date       String
+  factoryBin String
+  dayEnd     DayEndWeight @relation(fields: [batchCode, date, factoryBin], references: [batchCode, date, factoryBin], onDelete: Cascade)
+  weightKg   String
+  count      String?
+
+  @@index([batchCode, date, factoryBin])
+}
+
+/// RCN taken out of a production bin for calibration (1 Dec 2026, user: "production is run by production bin"): the bin goes
+/// down by the kg and the run's size silos go up by it. Typed by production; the bin's stock is worked out, never stored.
+model ProductionBinTakeOut {
+  id          Int             @id @default(autoincrement())
+  batchCode   String
+  batch       ProductionBatch @relation(fields: [batchCode], references: [code])
+  date        String
+  factoryBin  String
+  kg          String
+  createdById String
+  createdBy   User            @relation("TakeOutAuthor", fields: [createdById], references: [id])
+  createdAt   DateTime        @default(now())
+
+  @@index([batchCode, factoryBin])
+}
+
 model RcnMoistureCheck {
   id            Int        @id @default(autoincrement())
   rcnReceiptId  String
@@ -2846,6 +2904,8 @@ model User {
   moistureChecks      RcnMoistureCheck[]      @relation("MoistureCheckAuthor")
   reviewedMoisture    RcnMoistureCheck[]      @relation("MoistureCheckReviewer")
   weighedPallets      RcnPallet[]             @relation("RcnPalletWeigher")
+  savedDayEnds        DayEndWeight[]          @relation("DayEndSaver")
+  productionTakeOuts  ProductionBinTakeOut[]  @relation("TakeOutAuthor")
   finalisedRcnReceipts RcnReceipt[]           @relation("RcnReceiptFinaliser")
   acceptedRcnReceipts  RcnReceipt[]           @relation("RcnReceiptAccepter")
   sizingChecks        SizingCheck[]           @relation("SizingCheckAuthor")

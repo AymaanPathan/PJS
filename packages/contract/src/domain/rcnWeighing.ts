@@ -5,8 +5,14 @@
  * pallets' weight, dust and voids. Every total here is calculated from those, never stored.
  */
 
-/** The sheet's own bags-weight formula on every row: `=J*0.65` (one jute bag = 0.65 kg). */
+/**
+ * The sheet's own bags-weight formula on every row: `=J*0.65` (one jute bag = 0.65 kg). Production types the bags' weight
+ * now (user, 1 Dec 2026: "Bags Weight (kg) should be manual"); this is only what a pallet weighed before that counts.
+ */
 export const JUTE_BAG_KG = 0.65;
+
+import { numberProblem, type FieldProblem, type NumberRule } from "./fieldRules.js";
+import { USUAL_RANGES as U } from "../data/fieldRanges.js";
 
 const num = (v: string | undefined): number | null => {
   const t = (v ?? "").trim();
@@ -15,7 +21,6 @@ const num = (v: string | undefined): number | null => {
   return Number.isFinite(n) ? n : NaN;
 };
 
-const isWhole = (n: number) => Number.isInteger(n);
 
 /** Kg to 2 decimals, so summed floats (the sheet's own pivot shows 98009.69999999998) read as the scale did. */
 const kg2 = (n: number) => Math.round(n * 100) / 100;
@@ -23,23 +28,82 @@ const kg2 = (n: number) => Math.round(n * 100) / 100;
 export interface PalletValues {
   grossKg?: string;
   bags?: string;
+  /** The bags' weight, typed on the scale (the tally sheet's "Bags Weight (kg's)"). */
+  bagsKg?: string;
   /**
-   * The factory bin the pallet goes into. Per pallet, not per load: in the sheet one BTM from BIN-16 went to
-   * both ANA-16 and ANA-03B (BTM 121).
+   * The production bin the pallet goes into: the tally sheet's "Bin No" (ANA-03B), its print form's "Factory BIN No". Per
+   * pallet, not per load: in the sheet one BTM from BIN-16 went to both ANA-16 and ANA-03B (BTM 121). The load's own bin
+   * (BIN-03B) is its source bin.
    */
   factoryBin?: string;
 }
 
-/** One pallet row's checks; the first problem found, or null. Values are kept exactly as typed. */
+const hard = (message: string): FieldProblem => ({ message, soft: false });
+const soft = (message: string): FieldProblem => ({ message, soft: true });
+
+/**
+ * The numbers on the scale. Hard limits are only what can't be: a weight of 0 or less, part of a bag. The usual range of each
+ * is the client's tally sheet's own (data/fieldRanges.ts: 2,960 pallets, 775 empty-pallet weighings); outside it only warns.
+ */
+export const WEIGHING_NUMBER_RULES = {
+  grossKg: { positive: true, unit: "kg", usual: U.palletGrossKg },
+  bags: { integer: true, positive: true, unit: "bags", usual: U.palletBags },
+  // No usual range: the sheet never typed it (every row is its =J*0.65), so there are no real readings to take one from.
+  bagsKg: { positive: true, unit: "kg" },
+  emptyPalletKg: { positive: true, unit: "kg", usual: U.emptyPalletKg },
+  emptyPalletCount: { integer: true, positive: true, unit: "pallets" },
+  // No usual range: the sheet has dust and voids for 24 loads only (BTM 109–130), too few to say what is usual. The final
+  // weight's own check still points out dust and voids heavier than the net.
+  dustKg: { min: 0, unit: "kg" },
+  voidsKg: { min: 0, unit: "kg" },
+} satisfies Record<string, NumberRule>;
+
+/**
+ * Kg per bag a pallet usually shows (gross ÷ bags, the pallet's own weight included): 9 of the tally sheet's 2,960 pallets
+ * fall outside 65–95 kg, the middle half sits at 74–79. Outside it, the weight or the bag count is most likely a slip.
+ */
+export const PALLET_KG_PER_BAG = { min: 65, max: 95 } as const;
+
+/** A production bin as the sheets write it (ANA-03B, ANA-10): letters and digits, with - or / between them. Stored in capitals. */
+const BIN_NAME = /^[A-Z0-9](?:[A-Z0-9/-]{0,18}[A-Z0-9])?$/;
+
+/** A typed number, or what is wrong with it; `required` makes a blank a hard problem. */
+function weighingNumber(rule: NumberRule, raw: string | undefined, name: string, required: boolean): FieldProblem | undefined {
+  const t = (raw ?? "").trim();
+  if (!t) return required ? hard(`Enter the ${name.toLowerCase()}.`) : undefined;
+  if (t.startsWith("-")) return hard(`${name} can't be negative.`);
+  return numberProblem(rule, t, name);
+}
+
+export type PalletField = keyof PalletValues;
+
+/** One pallet row's problems, by field: hard ones keep it from saving, soft ones warn. */
+export function palletProblems(v: PalletValues): Partial<Record<PalletField, FieldProblem>> {
+  const out: Partial<Record<PalletField, FieldProblem>> = {};
+  const gross = weighingNumber(WEIGHING_NUMBER_RULES.grossKg, v.grossKg, "Gross weight", true);
+  const bags = weighingNumber(WEIGHING_NUMBER_RULES.bags, v.bags, "Number of bags", true);
+  const bagsKg = weighingNumber(WEIGHING_NUMBER_RULES.bagsKg, v.bagsKg, "Bags weight", true);
+  if (gross) out.grossKg = gross;
+  if (bags) out.bags = bags;
+  if (bagsKg) out.bagsKg = bagsKg;
+  // The bags can't weigh as much as everything on the scale: most likely the gross weight typed in the wrong box.
+  else if (!gross && Number(v.bagsKg) >= Number(v.grossKg)) out.bagsKg = soft("The bags weigh as much as the whole pallet. Please check the bags' weight and the gross weight.");
+  const bin = (v.factoryBin ?? "").trim().toUpperCase();
+  if (!bin) out.factoryBin = hard("Enter the production bin the pallet goes into.");
+  else if (!BIN_NAME.test(bin)) out.factoryBin = hard("Letters, numbers, - and / only (up to 20), like ANA-10.");
+  // Weight against bags, when both are numbers that can be right (unusual is fine) and the weight has nothing else to say.
+  if (!gross && (!bags || bags.soft)) {
+    const perBag = Number(v.grossKg) / Number(v.bags);
+    if (perBag < PALLET_KG_PER_BAG.min || perBag > PALLET_KG_PER_BAG.max) {
+      out.grossKg = soft(`That makes ${Math.round(perBag * 10) / 10} kg in each bag; a pallet usually shows ${PALLET_KG_PER_BAG.min}–${PALLET_KG_PER_BAG.max} kg a bag. Please check the weight and the bags.`);
+    }
+  }
+  return out;
+}
+
+/** One pallet row's first problem that keeps it from saving, or null. Values are kept exactly as typed. */
 export function palletError(v: PalletValues): string | null {
-  const gross = num(v.grossKg);
-  if (gross === null) return "Enter the pallet's gross weight.";
-  if (Number.isNaN(gross) || gross <= 0) return "Gross weight must be a number of kg above 0.";
-  const bags = num(v.bags);
-  if (bags === null) return "Enter the number of bags on the pallet.";
-  if (Number.isNaN(bags) || bags <= 0 || !isWhole(bags)) return "Number of bags must be a whole number above 0.";
-  if (!(v.factoryBin ?? "").trim()) return "Enter the factory bin the pallet goes into.";
-  return null;
+  return Object.values(palletProblems(v)).find((p) => p && !p.soft)?.message ?? null;
 }
 
 /**
@@ -59,30 +123,56 @@ export interface FinalWeightValues {
   voidsKg?: string;
 }
 
-/** The Final weight form's checks, given how many pallets were weighed. */
-export function finalWeightError(v: FinalWeightValues, palletCount: number): string | null {
-  if (palletCount === 0) return "Weigh at least one pallet before the final weight.";
-  const stacks = (v.emptyPallets ?? []).filter((s) => (s.weightKg ?? "").trim() !== "" || (s.count ?? "").trim() !== "");
+/**
+ * The Final weight form's problems: `stacks[i]` per empty-pallet weighing, dust and voids, and `form` for the step itself
+ * (a pallet weighed first, an empty-pallet weight given, figures that can't add up).
+ */
+export interface FinalWeightProblems {
+  stacks: { weightKg?: FieldProblem; count?: FieldProblem }[];
+  dustKg?: FieldProblem;
+  voidsKg?: FieldProblem;
+  form?: FieldProblem;
+}
+
+export function finalWeightProblems(
+  v: FinalWeightValues,
+  pallets: { grossKg: string; bags: string; bagsKg?: string | null }[],
+): FinalWeightProblems {
+  const typed = (s: EmptyPalletStackValues) => (s.weightKg ?? "").trim() !== "" || (s.count ?? "").trim() !== "";
+  const stacks = (v.emptyPallets ?? []).map((s) => typed(s) ? {
+    weightKg: weighingNumber(WEIGHING_NUMBER_RULES.emptyPalletKg, s.weightKg, "Empty pallet weight", true),
+    count: weighingNumber(WEIGHING_NUMBER_RULES.emptyPalletCount, s.count, "Number of pallets", false),
+  } : {});
+  const out: FinalWeightProblems = {
+    stacks,
+    dustKg: weighingNumber(WEIGHING_NUMBER_RULES.dustKg, v.dustKg, "Dust", false),
+    voidsKg: weighingNumber(WEIGHING_NUMBER_RULES.voidsKg, v.voidsKg, "Voids", false),
+  };
+  if (pallets.length === 0) out.form = hard("Weigh at least one pallet before the final weight.");
   // Every load in the sheet has a pallet weight, so the net is never left including the pallets.
-  if (stacks.length === 0) return "Enter the empty pallets' weight.";
-  for (const s of stacks) {
-    const w = num(s.weightKg);
-    if (w === null || Number.isNaN(w) || w <= 0) return "Each empty-pallet weight must be a number of kg above 0.";
-    const c = num(s.count);
-    if (c !== null && (Number.isNaN(c) || c <= 0 || !isWhole(c))) return "Number of pallets must be a whole number above 0.";
+  else if (!(v.emptyPallets ?? []).some(typed)) out.form = hard("Enter the empty pallets' weight.");
+  else {
+    const anyHard = [out.dustKg, out.voidsKg, ...stacks.flatMap((s) => [s.weightKg, s.count])].some((p) => p && !p.soft);
+    if (!anyHard) {
+      const t = weighingTotals(pallets, { emptyPallets: (v.emptyPallets ?? []).map((s) => ({ weightKg: s.weightKg ?? "" })), dustKg: v.dustKg, voidsKg: v.voidsKg });
+      if (t.netKg <= 0) out.form = soft(`The empty pallets and bags (${(t.palletKg + t.bagsKg).toLocaleString("en-US")} kg) weigh as much as the whole gross weight. Please check.`);
+      else if (t.toSilosKg < 0) out.form = soft(`Dust and voids (${(t.dustKg + t.voidsKg).toLocaleString("en-US")} kg) are more than the net weight received. Please check.`);
+    }
   }
-  for (const [key, label] of [["dustKg", "Dust"], ["voidsKg", "Voids"]] as const) {
-    const n = num(v[key]);
-    if (n !== null && (Number.isNaN(n) || n < 0)) return `${label} must be a number of kg, 0 or more.`;
-  }
-  return null;
+  return out;
+}
+
+/** The Final weight form's first problem that keeps it from saving, or null. */
+export function finalWeightError(v: FinalWeightValues, pallets: { grossKg: string; bags: string; bagsKg?: string | null }[]): string | null {
+  const p = finalWeightProblems(v, pallets);
+  return [p.form, p.dustKg, p.voidsKg, ...p.stacks.flatMap((s) => [s.weightKg, s.count])].find((x) => x && !x.soft)?.message ?? null;
 }
 
 export interface WeighingTotals {
   pallets: number;
   bags: number;
   grossKg: number;
-  /** bags × JUTE_BAG_KG */
+  /** Each pallet's bags' weight as typed (palletBagsKg), summed. */
   bagsKg: number;
   /** The empty pallets' weight, summed over the stacks. */
   palletKg: number;
@@ -98,14 +188,20 @@ export interface WeighingTotals {
  * The Print form's summary box. Works on a load still being weighed too (no empty pallets yet → palletKg 0),
  * so the screen can show a running total. Real check: BTM 130 → net 98,009.7 kg, as the client's pivot.
  */
+/** A pallet's bags' weight: as typed, or for a pallet weighed before it was typed, the sheet's bags × 0.65. */
+export function palletBagsKg(p: { bags: string; bagsKg?: string | null }): number {
+  const typed = num(p.bagsKg ?? undefined);
+  return typed !== null && !Number.isNaN(typed) ? typed : (num(p.bags) || 0) * JUTE_BAG_KG;
+}
+
 export function weighingTotals(
-  pallets: { grossKg: string; bags: string }[],
+  pallets: { grossKg: string; bags: string; bagsKg?: string | null }[],
   final: { emptyPallets: { weightKg: string }[]; dustKg?: string; voidsKg?: string } = { emptyPallets: [] },
 ): WeighingTotals {
   const sum = (xs: (string | undefined)[]) => xs.reduce((n, x) => n + (num(x) || 0), 0);
   const bags = sum(pallets.map((p) => p.bags));
   const grossKg = kg2(sum(pallets.map((p) => p.grossKg)));
-  const bagsKg = kg2(bags * JUTE_BAG_KG);
+  const bagsKg = kg2(pallets.reduce((n, p) => n + palletBagsKg(p), 0));
   const palletKg = kg2(sum(final.emptyPallets.map((s) => s.weightKg)));
   const netKg = kg2(grossKg - bagsKg - palletKg);
   const dustKg = kg2(num(final.dustKg) || 0);

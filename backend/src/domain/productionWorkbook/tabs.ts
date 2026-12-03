@@ -166,7 +166,7 @@ const DEFINED: Tab[] = [
       { key: "palletNo", label: "Pallet No", derived: true },
       { key: "grossKg", label: "Gross Weight (kg's)" },
       { key: "bags", label: "No of Bags" },
-      { key: "bagsKg", label: "Bags Weight (kg's)", derived: true },
+      { key: "bagsKg", label: "Bags Weight (kg's)", note: "Kg, as weighed. Left blank, the pallet counts No of Bags × 0.65, as the sheet's own formula." },
       { key: "palletKg", label: "Pallet Weight (Kg's)", note: "The empty pallets, weighed in stacks: one weighing per row, on any row of the load." },
       { key: "netKg", label: "Net Weight (kg's)", derived: true },
       { key: "dustKg", label: "Dust", note: "Kg, on any one row of the load." },
@@ -561,8 +561,8 @@ export const TABS: Tab[] = STAGES.flatMap((st) => st.tabs.map((id) => ({ id, st 
 export const RUN_ORDER: TabId[] = TABS.map((t) => t.id);
 
 /**
- * The warehouse's tabs: the load, its quality and its weighing, entered before production accepts it (Lokesh, 16 Nov 2026,
- * "Option 1"). Every other tab is the factory's, after the acceptance. The warehouse team sees only these in a download.
+ * The intake's tabs: the load, its quality and its weighing (Lokesh, 16 Nov 2026, "Option 1"). Every other tab is the
+ * factory's, after the final weight puts the load in the silos. The warehouse team sees only these in a download.
  */
 export const INTAKE_TABS: readonly TabId[] = ["tally", "receipts", "checks"];
 

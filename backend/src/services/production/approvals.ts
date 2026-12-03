@@ -2,19 +2,16 @@
  * Production's approval queue for one role (contract domain/productionApprovals.ts): what is waiting for this person's
  * decision at the factory. Nothing is stored for it — each item is read off the record it is about (a load's status, a
  * check's "submitted"), so the queue can't disagree with the screens. The decisions themselves are the existing routes
- * (accept a load, approve or reject a check); this only lists them in one place.
+ * (approve or reject a check); this only lists them in one place.
  */
 import { productionApprovalKinds, type ProductionApproval } from "@anagroci/contract/domain/productionApprovals";
 import { ENTRY_DEFS, type EntryKind } from "@anagroci/contract/domain/lotEntries";
 import { SIZING_DECISION_LABELS, samplingPointLabel } from "@anagroci/contract/domain/calibration";
 import { MOISTURE_DECISION_LABELS } from "@anagroci/contract/domain/rcnReceipt";
-import { weighingTotals } from "@anagroci/contract/domain/rcnWeighing";
 import type { Role } from "@anagroci/contract/data/roles";
 import { prisma } from "../../db.js";
 import { listSizingChecks } from "./calibration.js";
 import { listRcnReceipts } from "./rcnReceipts.js";
-
-const kg = (n: number) => `${n.toLocaleString("en-US", { maximumFractionDigits: 2 })} kg`;
 
 /** Oldest first: what has waited longest is decided first. */
 export async function listProductionApprovals(site: string, role: Role): Promise<ProductionApproval[]> {
@@ -25,19 +22,9 @@ export async function listProductionApprovals(site: string, role: Role): Promise
   const run = (code: string) => ({ runCode: code, runName: runs.get(code) ?? null });
   const items: ProductionApproval[] = [];
 
-  if (kinds.has("load_acceptance") || kinds.has("moisture_check")) {
+  if (kinds.has("moisture_check")) {
     for (const r of await listRcnReceipts(site)) {
       const load = `${r.id} · BTM ${r.btmNo} from ${r.binCode}`;
-      if (kinds.has("load_acceptance") && r.status === "waiting_for_acceptance") {
-        const t = weighingTotals(r.pallets, r.finalWeight ?? { emptyPallets: [] });
-        const moisture = r.moistureChecks.filter((c) => c.status === "approved").at(-1);
-        items.push({
-          kind: "load_acceptance", id: r.id, ...run(r.batchCode), loadId: r.id, binCode: r.binCode, lotCode: null,
-          title: `Load ${load}`,
-          detail: `Net ${kg(t.netKg)} out of ${r.binCode} · ${kg(t.toSilosKg)} into the silos${moisture ? ` · moisture ${moisture.moisture} %` : ""}`,
-          submittedBy: r.finalWeight?.finalisedBy ?? null, at: r.finalWeight?.finalisedAt ?? r.createdAt,
-        });
-      }
       if (kinds.has("moisture_check")) {
         for (const c of r.moistureChecks.filter((x) => x.status === "submitted")) {
           items.push({

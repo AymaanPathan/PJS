@@ -1,7 +1,10 @@
 import { describe, it, expect } from "vitest";
 import { formatRcnReceiptId, parseSiteId } from "../src/domain/ids";
 import { batchStatus } from "../src/domain/productionBatch";
-import { canTakeMoistureCheck, cropYearError, moistureCheckError, moistureKor, qualityFigures, rcnReceiptStatus, sameBtmAndBin } from "../src/domain/rcnReceipt";
+import {
+  askQualityProblem, btmNoProblem, cropYearError, cropYearProblem, moistureCheckError, moistureCheckProblems, moistureCheckRefusal, moistureKor,
+  qualityFigures, rcnDateProblem, rcnFutureLimit, rcnQualityStatus, rcnReceiptStages, sameBtmAndBin,
+} from "../src/domain/rcnReceipt";
 
 describe("RCN Receipt IDs", () => {
   it("are issued in the Phase 1 doc's shape, RR-YAK-2026-0001, and parse back", () => {
@@ -30,29 +33,41 @@ describe("same BTM from the same bin", () => {
   });
 });
 
-describe("receipt status, derived from its moisture checks", () => {
+// User, 30 Nov 2026: the warehouse asks, the QFS Officer checks, the Warehouse Incharge approves, and none of it holds the
+// weighing back. The quality has its own status.
+describe("a load's quality status, on its own", () => {
   const ok = { status: "approved", decision: "ok" } as const;
   const hold = { status: "approved", decision: "hold" } as const;
   const pending = { status: "submitted", decision: "ok" } as const;
   const rejected = { status: "rejected", decision: "ok" } as const;
 
-  it("follows the doc: waiting → waiting for approval → waiting for weighing, or on hold", () => {
-    expect(rcnReceiptStatus([])).toBe("waiting_for_moisture");
-    expect(rcnReceiptStatus([pending])).toBe("moisture_pending");
-    expect(rcnReceiptStatus([ok])).toBe("waiting_for_weighing");
-    expect(rcnReceiptStatus([hold])).toBe("on_hold");
+  it("is not asked until the warehouse asks, then waits for QFS, then for approval, then is OK or failed", () => {
+    expect(rcnQualityStatus([], false)).toBe("not_asked");
+    expect(rcnQualityStatus([], true)).toBe("asked");
+    expect(rcnQualityStatus([pending], true)).toBe("pending_approval");
+    expect(rcnQualityStatus([ok], false)).toBe("ok");
+    expect(rcnQualityStatus([hold], false)).toBe("on_hold");
   });
 
-  it("a rejected check changes nothing; a re-check after a hold decides again", () => {
-    expect(rcnReceiptStatus([rejected])).toBe("waiting_for_moisture");
-    expect(rcnReceiptStatus([hold, rejected])).toBe("on_hold");
-    expect(rcnReceiptStatus([hold, pending])).toBe("moisture_pending");
-    expect(rcnReceiptStatus([hold, ok])).toBe("waiting_for_weighing");
+  it("a rejected check leaves it with the QFS Officer while asked; a new ask after a hold waits for QFS again", () => {
+    expect(rcnQualityStatus([rejected], true)).toBe("asked");
+    expect(rcnQualityStatus([rejected], false)).toBe("not_asked");
+    expect(rcnQualityStatus([hold, rejected], false)).toBe("on_hold");
+    expect(rcnQualityStatus([hold], true)).toBe("asked");
+    expect(rcnQualityStatus([hold, ok], false)).toBe("ok");
   });
 
-  it("takes a new check at any step, except while one is still waiting for approval", () => {
-    expect(["waiting_for_moisture", "on_hold", "moisture_pending", "waiting_for_weighing", "weighing", "calibrated"].map((s) => canTakeMoistureCheck(s as never)))
-      .toEqual([true, true, false, true, true, true]);
+  it("the QFS Officer checks only what was asked; one check waits for approval at a time; an Admin enters one directly", () => {
+    expect(moistureCheckRefusal("asked", true)).toBeNull();
+    expect(moistureCheckRefusal("not_asked", true)).toMatch(/hasn't asked/);
+    expect(moistureCheckRefusal("ok", true)).toMatch(/hasn't asked/);
+    expect(moistureCheckRefusal("pending_approval", true)).toMatch(/already waiting/);
+    expect(moistureCheckRefusal("not_asked", false)).toBeNull();
+    expect(moistureCheckRefusal("pending_approval", false)).toMatch(/already waiting/);
+  });
+
+  it("is asked for once at a time, and again after a result", () => {
+    expect(["not_asked", "asked", "pending_approval", "ok", "on_hold"].map((q) => askQualityProblem(q as never) === null)).toEqual([true, false, false, true, true]);
   });
 });
 
@@ -70,16 +85,57 @@ describe("moisture check form", () => {
     expect(moistureCheckError({ moisture: "8.3", nutCount: "173", decision: "hold" })).toBeNull();
   });
 
-  it("refuses what the doc refuses, and says why", () => {
-    expect(moistureCheckError({ ...btm1001, moisture: "21" })).toMatch(/between 0 and 20/);
+  it("refuses only what can't be right, and says why", () => {
+    expect(moistureCheckError({ ...btm1001, moisture: "101" })).toMatch(/Moisture is above 100 %/);
+    expect(moistureCheckError({ ...btm1001, moisture: "-2" })).toMatch(/can't be negative/);
+    expect(moistureCheckError({ ...btm1001, moisture: "9.8x" })).toMatch(/must be a number/);
     expect(moistureCheckError({ ...btm1001, moisture: "" })).toMatch(/moisture/);
     expect(moistureCheckError({ ...btm1001, nutCount: "" })).toMatch(/nut count/);
-    expect(moistureCheckError({ ...btm1001, shellG: "700" })).toMatch(/1036 g, more than the 1000 g sample/);
+    expect(moistureCheckError({ ...btm1001, nutCount: "180.5" })).toMatch(/whole number/);
+    expect(moistureCheckError({ ...btm1001, shellG: "1200" })).toMatch(/Shell is above 1,000 g/);
+    expect(moistureCheckError({ ...btm1001, sampleG: "" })).toMatch(/sample weight/);
     expect(moistureCheckError({ ...btm1001, decision: "" })).toMatch(/OK or Fail/);
+  });
+
+  // Nov 2026, the team: "all values can be saved, just warn the user". 21 % used to be refused; it is possible, so it warns.
+  it("warns, and still saves, a possible value outside the quality report's usual range", () => {
+    const unusual = { ...btm1001, moisture: "21", nutCount: "250", shellG: "600", sampleG: "500" };
+    expect(moistureCheckError(unusual)).toBeNull();
+    const p = moistureCheckProblems(unusual);
+    expect(p.moisture).toMatchObject({ soft: true, message: expect.stringMatching(/above the usual range \(6\.5–10\.5 %\)/) });
+    expect(p.nutCount?.soft).toBe(true);
+    expect(p.shellG?.soft).toBe(true);
+    expect(p.sampleG).toMatchObject({ soft: true, message: expect.stringMatching(/1,000 g/) });
+  });
+
+  it("finds nothing to say about a real row of the quality report", () => {
+    expect(moistureCheckProblems(btm1001)).toEqual({});
   });
 });
 
-import { openStage, rcnReceiptStages } from "../src/domain/rcnReceipt";
+describe("a load's slip", () => {
+  it("takes the BTM number as the sheets have it, warns at anything but digits, refuses what can't be one", () => {
+    expect(btmNoProblem("112")).toBeUndefined();
+    expect(btmNoProblem("BTM-112")?.soft).toBe(true);
+    expect(btmNoProblem("")).toMatchObject({ soft: false, message: expect.stringMatching(/BTM number/) });
+    expect(btmNoProblem("11 2")?.soft).toBe(false);
+    expect(btmNoProblem("112#")?.soft).toBe(false);
+  });
+
+  // User, 2 Dec 2026: "user can't select for future". The load's date decides its day-end weights.
+  it("refuses a date in the future, and points out a crop year far from the date without refusing it", () => {
+    expect(rcnDateProblem("2026-11-30", "2026-11-30")).toBeUndefined();
+    expect(rcnDateProblem("2026-11-29", "2026-11-30")).toBeUndefined();
+    expect(rcnDateProblem("2026-12-01", "2026-11-30")).toMatchObject({ soft: false, message: "A load can't be dated in the future." });
+    expect(rcnFutureLimit("2026-11-30")).toBe("2026-12-01");
+    expect(rcnFutureLimit("2026-12-31")).toBe("2027-01-01");
+    expect(rcnDateProblem("", "2026-11-30")?.soft).toBe(false);
+    expect(cropYearProblem("2026", "2026-07-20")).toBeUndefined();
+    expect(cropYearProblem("2023", "2026-07-20")?.soft).toBe(true);
+    expect(cropYearProblem("26", "2026-07-20")?.soft).toBe(false);
+  });
+});
+
 describe("the quality report's own figures", () => {
   it("match the client's sheet to the last decimal (BTM 1001, row 3 of \"2. Input RCN Quality report\")", () => {
     const f = qualityFigures({ sampleG: "1000", gkG: "230", spotG: "12", immatureG: "13", oilG: "5", rejectionG: "32", voidsG: "25", shellG: "664", fruitWasteG: "19" });
@@ -107,39 +163,23 @@ describe("crop year", () => {
   });
 });
 
-describe("an RCN receipt's stages — recorded in any order", () => {
-  type Check = { status: "submitted" | "approved" | "rejected"; decision: "ok" | "hold" };
-  const ok: Check = { status: "approved", decision: "ok" };
-  const r = (o: { checks?: Check[]; pallets?: number; finalWeight?: object | null; acceptance?: object | null } = {}) =>
-    rcnReceiptStages({ status: "waiting_for_moisture", moistureChecks: o.checks ?? [], pallets: Array(o.pallets ?? 0).fill({}), finalWeight: o.finalWeight ?? null, acceptance: o.acceptance ?? null });
+describe("an RCN receipt's stages, each on its own (30 Nov 2026)", () => {
+  type Q = "not_asked" | "asked" | "pending_approval" | "ok" | "on_hold";
+  const r = (o: { quality?: Q; pallets?: number; closed?: boolean } = {}) =>
+    rcnReceiptStages({ quality: o.quality ?? "not_asked", pallets: Array(o.pallets ?? 0).fill({}), closed: o.closed ?? false });
 
-  it("a new load: moisture is next, nothing else done", () => {
-    expect(r()).toEqual({ receipt: "done", moisture: "current", pallets: "todo", final_weight: "todo", acceptance: "todo" });
+  it("a new load: recorded, nothing else done, no step ahead of another", () => {
+    expect(r()).toEqual({ receipt: "done", moisture: "todo", pallets: "todo", final_weight: "todo" });
   });
 
-  it("each step is done by what it holds, whatever came before it", () => {
-    // Weighed and closed before any moisture check: those two steps are done, moisture is still the next to do.
-    expect(r({ pallets: 3, finalWeight: {} })).toEqual({ receipt: "done", moisture: "current", pallets: "done", final_weight: "done", acceptance: "todo" });
-    expect(r({ checks: [ok], pallets: 2 })).toMatchObject({ moisture: "done", final_weight: "current" });
+  it("each step is done by what it holds, whatever the others hold: weighed and its day-end weights saved before any quality check", () => {
+    expect(r({ pallets: 3, closed: true })).toEqual({ receipt: "done", moisture: "todo", pallets: "done", final_weight: "done" });
+    expect(r({ quality: "ok" })).toMatchObject({ moisture: "done", pallets: "todo" });
   });
 
-  it("a check waiting for approval is waiting, and the next open step is current", () => {
-    const s = r({ checks: [{ status: "submitted", decision: "ok" }] });
-    expect(s.moisture).toBe("waiting");
-    expect(s.pallets).toBe("current");
-    expect(openStage(s)).toBe("moisture");
-  });
-
-  it("a load on hold still needs its moisture check", () => {
-    expect(r({ checks: [{ status: "approved", decision: "hold" }], pallets: 1 }).moisture).toBe("current");
-  });
-
-  it("weighed and checked, it waits for production's acceptance, which puts the load into the silos", () => {
-    const weighed = r({ checks: [ok], pallets: 3, finalWeight: {} });
-    expect(weighed.acceptance).toBe("current");
-    expect(openStage(weighed)).toBe("acceptance");
-    const done = r({ checks: [ok], pallets: 3, finalWeight: {}, acceptance: {} });
-    expect(Object.values(done).every((x) => x === "done")).toBe(true);
-    expect(openStage(done)).toBe("acceptance");
+  it("a quality check asked for, or waiting for approval, is waiting; a failed one is still to do", () => {
+    expect(r({ quality: "asked" }).moisture).toBe("waiting");
+    expect(r({ quality: "pending_approval" }).moisture).toBe("waiting");
+    expect(r({ quality: "on_hold", pallets: 1 }).moisture).toBe("todo");
   });
 });

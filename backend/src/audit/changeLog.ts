@@ -48,8 +48,13 @@ const delegate = (client: Client, model: string) => client[model[0]!.toLowerCase
 // they are neither read for the old values nor logged. The file's name and size, logged beside them, say it changed.
 const scalars = (m: Model) => m.fields.filter((f) => (f.kind === "scalar" && f.type !== "Bytes") || f.kind === "enum");
 const keyOf = (m: Model): string[] => m.primaryKey?.fields?.length ? [...m.primaryKey.fields] : m.fields.filter((f) => f.isId).map((f) => f.name);
-/** The scalar columns that point at a parent record (transferId, receiptId…). */
-const foreignKeys = (m: Model): string[] => m.fields.flatMap((f) => (f.kind === "object" ? [...(f.relationFromFields ?? [])] : []));
+/**
+ * The scalar columns that point at a parent record (transferId, receiptId…). Not the ones naming a person (weighedById,
+ * reviewedById): who did it is the row's own "by", and a reviewer set later would rename the record (a load's quality check
+ * logged as "RR-1 · <user id> · #5", then "RR-1 · <user id> · <user id> · #5" once reviewed).
+ */
+const foreignKeys = (m: Model): string[] =>
+  m.fields.flatMap((f) => (f.kind === "object" && f.type !== "User" ? [...(f.relationFromFields ?? [])] : []));
 
 /** Columns that record nothing a person chose: row timestamps, and the typed *Num shadow of a text column. */
 function isNoise(m: Model, field: string): boolean {

@@ -30,6 +30,12 @@ export interface FieldIssue {
   involves: readonly (readonly [stageId: string, label: string])[];
 }
 
+/** What is wrong with a typed value: `soft` warns and the value saves, otherwise it can't be right. The shape ui/Input's Field shows. */
+export interface FieldProblem {
+  message: string;
+  soft: boolean;
+}
+
 export interface NumberRule {
   /** Whole numbers only (bags, nut count). */
   integer?: boolean;

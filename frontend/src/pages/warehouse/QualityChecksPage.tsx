@@ -11,6 +11,7 @@ import { Pill } from "../../components/ui/Pill";
 import { Button, buttonClass } from "../../components/ui/Button";
 import { QualitySectionTag } from "../../components/quality/QualitySectionTag";
 import { QualityCheckForm } from "../../components/quality/QualityCheckForm";
+import { MoistureCheckForm } from "../../components/production/MoistureCheckForm";
 import { useLoaded } from "../../state/useLoaded";
 import { useSite } from "../../state/SiteContext";
 import { api } from "../../repository/api";
@@ -61,9 +62,10 @@ export function QualityChecksPage() {
   useEffect(() => {
     if (!open || !view) return;
     const still = view.items.find((i) => i.key === open);
-    if (still && still.state === "to_do") return;
+    if (still && (still.state === "to_do" || (still.state === "rejected" && still.link.kind === "load"))) return;
     setGone(still?.state === "waiting_approval" ? "That check was sent already, and is waiting for approval."
       : open.startsWith("request-") ? "The Warehouse Incharge cancelled that drying form, so the check is no longer needed."
+      : open.startsWith("load-") ? "The Warehouse Incharge took back that request, so the check is no longer needed."
       : "That check isn't needed any more: the Warehouse Incharge has entered it.");
     setOpen(null);
   }, [view, open]);
@@ -136,6 +138,7 @@ export function QualityChecksPage() {
  */
 function openOf(link: QualityCheckLink, siteSlug: string, editsDirectly: boolean): { href: string; label: string } | null {
   if (link.kind === "receipt") return { href: `/${siteSlug}/receipts/${encodeURIComponent(link.receiptId)}`, label: "Open the truck" };
+  if (link.kind === "load") return { href: `/production/runs/${encodeURIComponent(link.runCode)}/loads/${encodeURIComponent(link.loadId)}?step=moisture`, label: "Open the load" };
   if (link.kind === "run") return link.loadId
     ? { href: `/production/runs/${encodeURIComponent(link.runCode)}/loads/${encodeURIComponent(link.loadId)}`, label: "Open the load" }
     : { href: `/production/runs/${encodeURIComponent(link.runCode)}?stage=${encodeURIComponent(link.stage)}`, label: "Open the run" };
@@ -151,7 +154,8 @@ function CheckRow({ item, siteSlug, canTake, canApprove, open, onOpen, onSent }:
 }) {
   const target = openOf(item.link, siteSlug, canApprove);
   const info = QUALITY_SECTIONS[item.section];
-  const formHere = canTake && item.link.kind === "form" && item.state === "to_do";
+  // A production load's check, asked for by the Warehouse Incharge, is filled here too, and again after a rejection.
+  const formHere = canTake && ((item.link.kind === "form" && item.state === "to_do") || (item.link.kind === "load" && (item.state === "to_do" || item.state === "rejected")));
   // Waiting for this person's decision: the Warehouse Incharge decides the warehouse's checks (production's are the
   // Production Incharge's), in Approvals.
   const approveHere = canApprove && item.state === "waiting_approval" && info.approver === "warehouse_incharge";
@@ -163,7 +167,7 @@ function CheckRow({ item, siteSlug, canTake, canApprove, open, onOpen, onSent }:
             <QualitySectionTag section={item.section} />
             {/* "To do" is the QFS Officer's: to anyone else it says whose it is. */}
             <Pill tone={STATE_PILL[item.state].tone} label={item.state === "to_do" && !canTake ? "Waiting for QFS" : STATE_PILL[item.state].label} />
-            {item.live && <Pill tone="term" label="Drying form open now" />}
+            {item.live && <Pill tone="term" label={item.link.kind === "load" ? "Asked by the Warehouse Incharge" : "Drying form open now"} />}
           </div>
           <h3 className="text-[13px] font-bold text-warmstone-900">{item.title}</h3>
           <p className="text-[13px] text-warmstone-800">{item.reference}</p>
@@ -171,7 +175,9 @@ function CheckRow({ item, siteSlug, canTake, canApprove, open, onOpen, onSent }:
           {item.missing.length > 0 && <p className="text-[12px] text-warmstone-700">Still to measure: <span className="font-semibold">{item.missing.join(", ")}</span></p>}
           {item.note && <p className={`text-[12px] ${item.state === "cancelled" ? "text-warmstone-700" : "text-danger-700"}`}>{item.state === "cancelled" ? item.note : `Reason: ${item.note}`}</p>}
           {item.live && item.state === "to_do" && (
-            <p className="text-[12px] text-warmstone-700">{item.live.by ?? "The Warehouse Incharge"} opened the drying form at {formatDateTime(item.live.since)} and is waiting for this check.</p>
+            <p className="text-[12px] text-warmstone-700">
+              {item.live.by ?? "The Warehouse Incharge"} {item.link.kind === "load" ? "asked for this check" : "opened the drying form"} at {formatDateTime(item.live.since)} and is waiting for it.
+            </p>
           )}
           <p className="text-[11px] text-warmstone-500">
             From {info.where} · approved by the {APPROVER_LABEL[info.approver]}{item.since ? ` · ${item.state === "to_do" ? "due since" : "sent"} ${formatDate(item.since)}` : ""}
@@ -195,6 +201,11 @@ function CheckRow({ item, siteSlug, canTake, canApprove, open, onOpen, onSent }:
       </div>
       {open && item.link.kind === "form" && (
         <QualityCheckForm kind={item.link.submissionKind} targetId={item.link.targetId} requestId={item.link.requestId} facts={item.facts} onSent={onSent} onCancel={onOpen} />
+      )}
+      {open && item.link.kind === "load" && (
+        <div className="rounded-xl border border-brand-200 bg-brand-50/40 p-4">
+          <MoistureCheckForm receiptId={item.link.loadId} direct={canTake && canApprove} onSaved={onSent} onCancel={onOpen} />
+        </div>
       )}
     </div>
   );

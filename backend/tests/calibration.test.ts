@@ -27,6 +27,8 @@ async function cleanup() {
   await prisma.rcnEmptyPalletStack.deleteMany({ where: atSite });
   await prisma.rcnMoistureCheck.deleteMany({ where: atSite });
   await prisma.rcnReceipt.deleteMany({ where: { batch: { warehouse: SITE } } });
+  await prisma.dayEndWeight.deleteMany({ where: { batch: { warehouse: SITE } } });
+  await prisma.productionBinTakeOut.deleteMany({ where: { batch: { warehouse: SITE } } });
   await prisma.productionBatch.deleteMany({ where: { warehouse: SITE } });
   await prisma.receipt.deleteMany({ where: { warehouse: SITE } });
   await prisma.bin.deleteMany({ where: { code: { startsWith: "CAL-" } } });
@@ -45,11 +47,13 @@ async function login(key: string, role: string) {
 const call = (who: string, method: "GET" | "POST" | "PUT" | "DELETE", url: string, payload?: unknown) =>
   app.inject({ method, url, payload: payload as object | undefined, headers: { cookie: cookies[who]!, ...(payload ? { "content-type": "application/json" } : {}) } });
 
-/** A load weighed but not closed: OK moisture, one pallet. Its final weight (below) puts 140,000 − 19.5 − 2,000 − 1,250 − 8 into the silos. */
+/**
+ * A load weighed but not closed: one pallet, weighed by production (30 Nov 2026). Its quality isn't needed for the silos.
+ * Its final weight (below) puts 140,000 − 19.5 − 2,000 − 1,250 − 8 into the silos.
+ */
 async function weighedLoad(btmNo: string): Promise<string> {
   const id = (await call("wi", "POST", "/api/production/rcn-receipts", { batchCode: BATCH, date: "2026-07-25", btmNo, binCode: "CAL-03B" })).json().id;
-  expect((await call("wi", "POST", `/api/production/rcn-receipts/${id}/moisture-checks`, { moisture: "8", nutCount: "180", decision: "ok" })).statusCode).toBe(201);
-  expect((await call("wi", "POST", `/api/production/rcn-receipts/${id}/pallets`, { grossKg: "140000", bags: "30", factoryBin: "ANA-01" })).statusCode).toBe(201);
+  expect((await call("pi", "POST", `/api/production/rcn-receipts/${id}/pallets`, { grossKg: "140000", bags: "30", bagsKg: "19.5", factoryBin: "ANA-01" })).statusCode).toBe(201);
   return id;
 }
 const TO_SILOS = 136_722.5;
@@ -98,29 +102,44 @@ describe("Intake & Calibration, one stage", () => {
     expect(res.statusCode).toBe(404);
   });
 
-  // The silos are the factory's: a weighed load is still the warehouse's until production accepts it (Lokesh, 16 Nov 2026).
-  it("the final weight alone puts nothing in the silos: the load waits for production", async () => {
-    const res = await call("wi", "POST", `/api/production/rcn-receipts/${loadId}/final-weight`, { emptyPallets: [{ weightKg: "2000" }], dustKg: "1250", voidsKg: "8" });
-    expect(res.json().status).toBe("waiting_for_acceptance");
+  // 1 Dec 2026: production runs by production bin. The day's empty pallets, dust and voids are the production bin's day-end
+  // weights; RCN reaches the silos only when it is taken out of the production bin for calibration.
+  it("the day-end weights put the net in the production bin; a take-out moves it into this run's silos, both in the history", async () => {
+    const day = await call("pi", "PUT", `/api/production/batches/${BATCH}/day-ends`, { date: "2026-07-25", factoryBin: "ANA-01", emptyPallets: [{ weightKg: "2000" }], dustKg: "1250", voidsKg: "8" });
+    expect(day.statusCode, day.body).toBe(200);
+    // 140,000 − 19.5 bags − 2,000 pallets = 137,980.5 in; − 1,258 dust and voids = 136,722.5 in the bin.
+    expect(day.json().bins).toEqual([expect.objectContaining({ factoryBin: "ANA-01", inKg: 137980.5, dustKg: 1250, voidsKg: 8, outKg: 0, balanceKg: TO_SILOS })]);
+    expect((await call("wi", "GET", `/api/production/rcn-receipts?batch=${BATCH}`)).json()[0]).toMatchObject({ status: "calibrated", weighing: { closed: true, netKg: 137980.5 } });
     expect((await calibration()).silos).toEqual({ inKg: 0, cookedKg: 0, stockKg: 0 });
+
+    // Not more than the production bin holds, and not by the warehouse team.
+    const tooMuch = await call("pi", "POST", `/api/production/batches/${BATCH}/take-outs`, { date: "2026-07-25", factoryBin: "ANA-01", kg: "136723" });
+    expect(tooMuch.statusCode).toBe(422);
+    expect(tooMuch.json().error).toMatch(/^Production bin ANA-01 holds 136,722.5 kg, less than the 136,723 kg taken out/);
+    expect((await call("wi", "POST", `/api/production/batches/${BATCH}/take-outs`, { date: "2026-07-25", factoryBin: "ANA-01", kg: "1" })).statusCode).toBe(403);
+    expect((await call("wi", "GET", `/api/production/batches/${BATCH}/production-bins`)).statusCode).toBe(403);
+    const out = await call("pi", "POST", `/api/production/batches/${BATCH}/take-outs`, { date: "2026-07-25", factoryBin: "ANA-01", kg: String(TO_SILOS) });
+    expect(out.statusCode, out.body).toBe(201);
+    expect(out.json().bins[0]).toMatchObject({ outKg: TO_SILOS, balanceKg: 0 });
+    expect((await calibration()).silos).toEqual({ inKg: TO_SILOS, cookedKg: 0, stockKg: TO_SILOS });
+    const texts = (await call("pi", "GET", `/api/production/batches/${BATCH}`)).json().history.map((h: { text: string }) => h.text);
+    expect(texts).toContain("Day-end weights of production bin ANA-01 on 2026-07-25: empty pallets 2,000 kg, dust 1,250 kg, voids 8 kg");
+    expect(texts).toContain("136,722.5 kg taken out of production bin ANA-01 for calibration (2026-07-25)");
   });
 
-  it("production's acceptance makes it Calibrated: net − dust − voids is in this run's silos and in the history", async () => {
-    expect((await call("pi", "POST", `/api/production/rcn-receipts/${loadId}/accept`)).json().status).toBe("calibrated");
-    const cal = await calibration();
-    expect(cal.silos).toEqual({ inKg: TO_SILOS, cookedKg: 0, stockKg: TO_SILOS });
-    const texts = (await call("wi", "GET", `/api/production/batches/${BATCH}`)).json().history.map((h: { text: string }) => h.text);
-    expect(texts).toContain("BTM 113 weighed: 1 pallet, net 137,980.5 kg");
-    expect(texts).toContain("BTM 113 accepted by production: net 137,980.5 kg out of CAL-03B, 136,722.5 kg into the silos");
-  });
-
-  it("an Admin's correction to an accepted load changes what is in the silos with it: one number, never a copy", async () => {
+  it("a correction to a weighed load moves the production bin with it, never the kg already taken into the silos", async () => {
+    const bin = async () => (await call("pi", "GET", `/api/production/batches/${BATCH}/production-bins`)).json().bins[0];
     const pallet = (await call("wi", "GET", `/api/production/rcn-receipts?batch=${BATCH}`)).json()[0].pallets[0];
-    const fix = (grossKg: string) => call("admin", "PUT", `/api/production/rcn-pallets/${pallet.id}?warehouse=${SITE}`, { grossKg, bags: "30", factoryBin: "ANA-01" });
+    const fix = (grossKg: string) => call("admin", "PUT", `/api/production/rcn-pallets/${pallet.id}?warehouse=${SITE}`, { grossKg, bags: "30", bagsKg: "19.5", factoryBin: "ANA-01" });
     expect((await fix("140100")).statusCode).toBe(200);
-    expect((await calibration()).silos.stockKg).toBe(TO_SILOS + 100);
-    expect((await fix("140000")).statusCode).toBe(200);
+    expect(await bin()).toMatchObject({ balanceKg: 100 });
     expect((await calibration()).silos.stockKg).toBe(TO_SILOS);
+    // Lowered below what was already taken out of the bin, it would leave the bin below zero: refused, nothing changed.
+    const lower = await fix("139000");
+    expect(lower.statusCode).toBe(422);
+    expect(lower.json().error).toMatch(/would leave production bin ANA-01 at -1,000 kg/);
+    expect((await fix("140000")).statusCode).toBe(200);
+    expect(await bin()).toMatchObject({ balanceKg: 0 });
   });
 });
 
@@ -150,7 +169,7 @@ describe("QC-2 sizing check and manual calibration (Phase 2, steps 3–4)", () =
 
   it("only the Production Incharge approves; then nuts move out of the failed silo, recorded as typed", async () => {
     expect((await call("qfs", "POST", `/api/production/sizing-checks/${checkId}/approve`)).statusCode).toBe(403);
-    // Calibration is after the acceptance: the warehouse's side no longer approves it.
+    // Calibration is after the weighing: the warehouse's side no longer approves it.
     expect((await call("wi", "POST", `/api/production/sizing-checks/${checkId}/approve`)).statusCode).toBe(403);
     expect((await call("pi", "POST", `/api/production/sizing-checks/${checkId}/approve`)).json().status).toBe("approved");
 
@@ -202,7 +221,7 @@ describe("QC-2 sizing check and manual calibration (Phase 2, steps 3–4)", () =
     const runId = (await call("pi", "GET", `/api/production/batches/${BATCH}`)).json().code;
     expect(other.sizingChecks.map((c: { id: number; batchCode: string }) => [c.id, c.batchCode])).toEqual([[checkId, runId]]);
     expect(other.siloChecks.Ap.checkId).toBe(checkId);
-    // The silo kg are not shared: each run's stock is only what its own accepted loads put in.
+    // The silo kg are not shared: each run's stock is only what its own weighed loads put in.
     expect(other.silos).toEqual({ inKg: 0, cookedKg: 0, stockKg: 0 });
     expect(other.daily).toEqual([]);
   });

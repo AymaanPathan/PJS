@@ -3,7 +3,7 @@ import { StepCard } from "./StepCard";
 import { DataTable, type Column } from "../ui/DataTable";
 import type { SiloDay } from "@anagroci/contract/domain/calibration";
 import { isIntakeDone } from "@anagroci/contract/domain/rcnReceipt";
-import { pctOfNet, weighingTotals } from "@anagroci/contract/domain/rcnWeighing";
+import { pctOfNet } from "@anagroci/contract/domain/rcnWeighing";
 import type { BatchCalibration } from "@anagroci/contract/types/calibration";
 import type { RcnReceipt } from "@anagroci/contract/types/rcnReceipt";
 import { PRODUCTION_PAGE_SIZE, dateCol, kgCol, textCol } from "./columns";
@@ -16,7 +16,9 @@ import { PRODUCTION_PAGE_SIZE, dateCol, kgCol, textCol } from "./columns";
  * the Excel download on the Batches page.
  */
 export function CalibrationReportsStep({ n, receipts, calibration }: { n: number; receipts: RcnReceipt[]; calibration: BatchCalibration }) {
-  const loads = receipts.filter((r) => isIntakeDone(r.status)).map((r) => ({ r, t: weighingTotals(r.pallets, r.finalWeight ?? { emptyPallets: [] }) }));
+  // The loads that went straight into the silos with their own final weight (before 1 Dec 2026, or the tally sheet). Since
+  // then a load goes into a production bin, whose dust and voids are its day-end's, and reaches the silos by a take-out.
+  const loads = receipts.filter((r) => isIntakeDone(r.status) && r.weighing.source === "load").map((r) => ({ r, t: r.weighing }));
   type Load = (typeof loads)[number];
 
   const loadColumns: Column<Load>[] = [
@@ -44,7 +46,7 @@ export function CalibrationReportsStep({ n, receipts, calibration }: { n: number
       <div className="space-y-5">
         <div>
           <h4 className="text-[13px] font-bold text-warmstone-900">Calibration process, load by load</h4>
-          <p className="text-[12px] text-warmstone-500 mt-1 mb-2">This production run. To the silos = net − dust − voids.</p>
+          <p className="text-[12px] text-warmstone-500 mt-1 mb-2">This production run's loads with their own final weight (before 1 Dec 2026, or from the tally sheet). To the silos = net − dust − voids. Loads weighed since go through the production bins above.</p>
           <DataTable pageSize={PRODUCTION_PAGE_SIZE} columns={loadColumns} rows={loads} keyFn={({ r }) => r.id} emptyTitle="No load is weighed yet" />
         </div>
         <div>

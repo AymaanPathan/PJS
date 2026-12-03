@@ -5,8 +5,7 @@ import { ApiError } from "../../repository/api";
 
 /**
  * The one approve / reject bar of production: a moisture check, a silo check (QC-2), a Lot's checks, and production's
- * acceptance of a load — on their own pages and on the Approvals page alike. Without `onReject` it only approves (a load
- * is accepted; the client hasn't said what refusing one means yet).
+ * — on their own pages and on the Approvals page alike. Without `onReject` it only approves.
  */
 export function ReviewBar({ applies, onApprove, onReject, onDone, approveLabel = "Approve this check", rejectLabel = "Reject this check" }: {
   /** What approving does, as the end of "Approving applies it: …". */

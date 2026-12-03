@@ -1,6 +1,6 @@
 /**
- * Production Phase 2: Calibration. A load is in the silos, as one total (net − dust − voids), once production accepts
- * it: nobody weighs the 9 silos one by one (decision, Nov 2026), so there is nothing to sort by hand. The QFS
+ * Production Phase 2: Calibration. A load is in the silos, as one total (net − dust − voids), once its final weight
+ * is saved: nobody weighs the 9 silos one by one (decision, Nov 2026), so there is nothing to sort by hand. The QFS
  * Officer samples the silos (QC-2), which the Production Incharge approves like a moisture check; a failed silo is
  * re-sized by hand, recorded as typed. Rules are in contract domain/calibration.ts; silo stock is calculated from the
  * loads and cooking rows, never stored.
@@ -16,7 +16,7 @@ import {
   isSiloSize, type SamplingPoint, type SiloSize, type SizingDecision, type SizingGrams,
 } from "@anagroci/contract/domain/calibration";
 import type { MoistureCheckStatus } from "@anagroci/contract/domain/rcnReceipt";
-import { weighingTotals } from "@anagroci/contract/domain/rcnWeighing";
+import { runFacts, weighingsOf } from "./productionBins.js";
 import type {
   BatchCalibration, ManualCalibration, ManualCalibrationInput, SizingCheck, SizingCheckInput,
 } from "@anagroci/contract/types/calibration";
@@ -33,29 +33,23 @@ const gramColumns = (grams: SizingGrams | undefined) =>
 // ── Silo stock ──────────────────────────────────────────────────────────────────────────────────
 
 /**
- * Every load production accepted, every move and every cooking row at the site: the silos are the factory's, shared by
- * all its batches. A load goes in on its own date, at net − dust − voids, the same function its own page shows; a load
- * weighed but not yet accepted is still the warehouse's.
- */
-/**
- * One production run's silo movements: its accepted loads in, its own Lots' cooking out. Each run's stock is its own
- * (Nov 2026, the client: "each production run is different"), so one run can never cook nuts another run brought.
+ * One production run's silo movements: in, what was taken out of its production bins for calibration (1 Dec 2026), and a load
+ * with its own final weight (before then, or from the tally sheet) at net − dust − voids on its date; out, its own Lots'
+ * cooking. Each run's stock is its own (Nov 2026, the client: "each production run is different"), so one run can never cook
+ * nuts another run brought.
  */
 async function siloMovements(tx: Tx | typeof prisma, site: string, batchCode: string) {
-  const [loads, moves, cooks] = await Promise.all([
-    tx.rcnReceipt.findMany({
-      where: { acceptedAt: { not: null }, batchCode, batch: { warehouse: site } },
-      select: { batchCode: true, date: true, dustKg: true, voidsKg: true, pallets: true, emptyPallets: true },
-    }),
+  const [facts, moves, cooks] = await Promise.all([
+    tx.productionBatch.count({ where: { code: batchCode, warehouse: site } }).then((n) => (n ? runFacts(tx, [batchCode]) : runFacts(tx, []))),
     tx.manualCalibration.findMany({ where: { sizingCheck: { batchCode, batch: { warehouse: site } } } }),
     tx.lotCookRun.findMany({ where: { lot: { batchCode, batch: { warehouse: site } } } }),
   ]);
+  const weighings = weighingsOf(facts);
   return {
-    loads: loads.map((r) => ({
-      batchCode: r.batchCode,
-      date: r.date,
-      kg: weighingTotals(r.pallets, { emptyPallets: r.emptyPallets, dustKg: r.dustKg ?? undefined, voidsKg: r.voidsKg ?? undefined }).toSilosKg,
-    })),
+    loads: [
+      ...facts.loads.filter((l) => weighings.get(l.id)?.source === "load").map((l) => ({ batchCode, date: l.date, kg: weighings.get(l.id)!.toSilosKg })),
+      ...facts.takeOuts.map((t) => ({ batchCode, date: t.date, kg: Number(t.kg) || 0 })),
+    ],
     moves,
     cooks: cooks.map((c) => ({ date: c.date, sizes: runSizes(c) })),
   };

@@ -25,7 +25,7 @@ const RUN = "PAP-ANA-03B";
 const LOT = "ANG26Z01";
 const GRN = "GRN Weight (kept separate from Gross/Net/Paid)";
 // Only Admin and the Production Incharge upload the file (18 Nov 2026), all of it at once, with no approval after: the
-// load it finishes is accepted by the upload itself. The Warehouse Incharge records loads on screen and sees only intake.
+// load it finishes is in the silos by its final weight. The Warehouse Incharge records loads on screen and sees only intake.
 type Who = "wi" | "pi";
 const cookies: Record<Who, string> = { wi: "", pi: "" };
 const isIntake = (title: string) => INTAKE_TABS.includes(TABS.find((t) => t.title === title)!.id);
@@ -46,6 +46,8 @@ async function cleanup() {
   await prisma.rcnEmptyPalletStack.deleteMany({ where: atLoad });
   await prisma.rcnMoistureCheck.deleteMany({ where: atLoad });
   await prisma.rcnReceipt.deleteMany({ where: { batch: { warehouse: SITE } } });
+  await prisma.dayEndWeight.deleteMany({ where: { batch: { warehouse: SITE } } });
+  await prisma.productionBinTakeOut.deleteMany({ where: { batch: { warehouse: SITE } } });
   await prisma.productionBatch.deleteMany({ where: { warehouse: SITE } });
   await prisma.receipt.deleteMany({ where: { warehouse: SITE } });
   await prisma.bin.deleteMany({ where: { code: { startsWith: "PAP-" } } });
@@ -236,7 +238,7 @@ describe("the filled-in sample, uploaded once by the Production Incharge", () =>
     expect(await prisma.rcnReceipt.count({ where: { batch: { warehouse: SITE } } })).toBe(0);
   });
 
-  it("applies the whole file, no approval left waiting: the load is weighed, its check approved, and accepted before it is cooked", async () => {
+  it("applies the whole file, no approval left waiting: the load is weighed, its check approved, and in the silos before it is cooked", async () => {
     const p = await upload(await filledSample(), "pi");
     expect((await commit(p.token, "pi")).totalCreated).toBe(rowsOf(TABS.map((t) => t.title)));
   });
@@ -254,9 +256,9 @@ describe("every phase came out as the rows say", () => {
     expect(runs).toEqual([expect.objectContaining({ code: "PR-PAP-2026-001", name: RUN, binCodes: ["PAP-03B", "PAP-10"], status: "in_process" })]);
   });
 
-  it("Intake & Calibration: the load passed moisture, was weighed, accepted by production, and is in the silos", async () => {
+  it("Intake & Calibration: the load passed moisture, and was weighed, which put it in the silos", async () => {
     const load = (await api(`/rcn-receipts?batch=${RUN}`)).find((r: { btmNo: string }) => r.btmNo === "901");
-    expect(load).toMatchObject({ btmNo: "901", binCode: "PAP-03B", status: "calibrated", acceptance: { acceptedBy: "pi" } });
+    expect(load).toMatchObject({ btmNo: "901", binCode: "PAP-03B", status: "calibrated" });
     expect(load.moistureChecks.map((c: { decision: string; status: string }) => [c.decision, c.status])).toEqual([["ok", "approved"]]);
     expect(load.pallets).toHaveLength(2);
     expect(load.finalWeight).toMatchObject({ dustKg: "2.5" });

@@ -14,7 +14,13 @@
  *   Cancelling the form leaves that check in Approvals: nothing measured is lost.
  */
 
-export const QUALITY_REQUEST_KINDS = ["drying_before", "drying_after"] as const;
+/**
+ * production_intake (30 Nov 2026, user: "the warehouse team will initiate the quality check"): the Warehouse Incharge asks the
+ * QFS Officer for a production load's quality check with a button on the load, not by opening a form. The QFS Officer's check
+ * is the load's own moisture check (RcnMoistureCheck), approved by the Warehouse Incharge; approving it, or an Admin entering
+ * one, ends the request. A rejected check leaves it open: it is the QFS Officer's to take again.
+ */
+export const QUALITY_REQUEST_KINDS = ["drying_before", "drying_after", "production_intake"] as const;
 export type QualityRequestKind = (typeof QUALITY_REQUEST_KINDS)[number];
 export const isQualityRequestKind = (k: unknown): k is QualityRequestKind => QUALITY_REQUEST_KINDS.includes(k as QualityRequestKind);
 
@@ -34,7 +40,8 @@ export const isLiveRequest = (s: string) => s === "open" || s === "answered";
 export type QualityRequestScope =
   | { kind: "receipt"; receiptId: string }
   | { kind: "bin"; binCode: string }
-  | { kind: "round"; roundId: string };
+  | { kind: "round"; roundId: string }
+  | { kind: "load"; loadId: string };
 
 /** The scope as one stored string, so "one live request per form" is a plain lookup. */
 export function scopeKey(s: QualityRequestScope): string {
@@ -42,6 +49,7 @@ export function scopeKey(s: QualityRequestScope): string {
     case "receipt": return `receipt:${s.receiptId}`;
     case "bin": return `bin:${s.binCode.trim().toUpperCase()}`;
     case "round": return `round:${s.roundId}`;
+    case "load": return `load:${s.loadId}`;
   }
 }
 
@@ -53,11 +61,13 @@ export function parseScope(key: string): QualityRequestScope | null {
   if (kind === "receipt") return { kind, receiptId: id };
   if (kind === "bin") return { kind, binCode: id };
   if (kind === "round") return { kind, roundId: id };
+  if (kind === "load") return { kind, loadId: id };
   return null;
 }
 
-/** The scope a kind's form has: a round only after drying. */
-export const scopeFitsKind = (kind: QualityRequestKind, s: QualityRequestScope) => (kind === "drying_after") === (s.kind === "round");
+/** The scope a kind's form has: a round only after drying, a load only at production's intake. */
+export const scopeFitsKind = (kind: QualityRequestKind, s: QualityRequestScope) =>
+  kind === "production_intake" ? s.kind === "load" : s.kind !== "load" && (kind === "drying_after") === (s.kind === "round");
 
 /** A check before drying is about the request until the round exists: its QualitySubmission targets "request:<id>". */
 export const requestTargetId = (id: number) => `request:${id}`;

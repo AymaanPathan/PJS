@@ -177,7 +177,7 @@ export function canChangeRecordedValue(role: Role): boolean {
 /**
  * Who corrects a record after it was closed or handed on (25 Nov 2026: an Admin; 26 Nov 2026, user: the Warehouse Incharge too,
  * at their own warehouse): reopen a truck whose GRN is complete, edit a BKT once made, change a transfer lot already on a truck
- * or undo bags put back in a Bin, correct a load production accepted. The Incharge is held to their own warehouse by the
+ * or undo bags put back in a Bin. The Incharge is held to their own warehouse by the
  * routes' warehouse check (auth/scope.ts); an Admin reaches every warehouse.
  */
 export function canCorrectRecords(role: Role | null | undefined): boolean {
@@ -252,23 +252,34 @@ export function recordedValueMessage(conflicts: readonly RecordedConflict[]): st
 }
 
 /**
- * The roles with work in Production. The warehouse sends a load and the factory accepts it (Lokesh, 16 Nov 2026, "Option
- * 1": "Warehouse page, they will update the details of quantity and quality. Then operations will accept"), so the work
- * splits at that acceptance. The warehouse team — the Warehouse Incharge, with the QFS Officer's moisture check — records,
- * checks and weighs the load (canRecordIntake), and sees only that: its intake. The production team sees the whole of
- * production (canSeeFactory), the warehouse's forms included, read-only: the Production Incharge accepts the load and runs
- * everything after it, its quality checks included (canRunProduction); the Factory Manager watches and changes nothing.
+ * The roles with work in Production. A load's intake is three teams working side by side, none waiting for another (user,
+ * 30 Nov 2026): the warehouse records the load and asks for its quality (canRecordIntake), the QFS Officer checks it, and
+ * production weighs it (canWeighLoads); its final weight puts it in the silos (1 Dec 2026: no acceptance). The warehouse team
+ * sees only its intake. The production team sees the whole of production (canSeeFactory) and runs everything after the
+ * weighing (canRunProduction), its quality checks included; the Factory Manager watches and changes nothing.
  */
 export const PRODUCTION_ROLES: readonly Role[] = ["admin", "warehouse_incharge", "qfs_officer", "production_incharge", "factory_manager"];
 
-/** The warehouse's side of a load: record it, weigh it, and approve its moisture check. */
+/**
+ * The warehouse's side of a load: record it (its BTM and source bin), ask the QFS Officer for its quality check, and approve
+ * that check. Not the weighing, which is production's (30 Nov 2026, below).
+ */
 export function canRecordIntake(role: Role): boolean {
   return role === "admin" || role === "warehouse_incharge";
 }
 
 /**
- * The factory's side: accept a weighed load, then every record after it (calibration, cooking, shelling, sorting,
- * by-products) and its quality checks.
+ * Who weighs a load: production, on the scale in the production area (production meeting 18 Nov 2026, Lokesh: "weighing will
+ * fill by production"; user, 30 Nov 2026: "weighing will be filled by the production team only"). The pallets, their
+ * production bin, the empty pallets, dust and voids.
+ */
+export function canWeighLoads(role: Role): boolean {
+  return role === "admin" || role === "production_incharge";
+}
+
+/**
+ * The factory's side: every record after a load is weighed (calibration, cooking, shelling, sorting, by-products) and its
+ * quality checks.
  */
 export function canRunProduction(role: Role): boolean {
   return role === "admin" || role === "production_incharge";
@@ -290,6 +301,14 @@ export function canTakeFactoryChecks(role: Role): boolean {
  */
 export function canSeeFactory(role: Role): boolean {
   return canRunProduction(role) || role === "factory_manager";
+}
+
+/**
+ * Who reads production's log, every saved change on the factory side, as the warehouse's Logs page is read (user, 1 Dec 2026:
+ * "displayed to admin and production incharge"). Not the Factory Manager, who watches the records themselves.
+ */
+export function canReadProductionLogs(role: Role): boolean {
+  return canRunProduction(role);
 }
 
 /**

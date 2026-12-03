@@ -1,25 +1,19 @@
-import { useState, type FormEvent, type ReactNode } from "react";
+import { useState, type FormEvent } from "react";
 import { DateInput } from "../ui/DateInput";
 import { formatTonnes } from "./batchUi";
 import { Button } from "../ui/Button";
-import { inputClass } from "../ui/Input";
+import { Field, ProblemText, inputClass } from "../ui/Input";
 import { api, ApiError } from "../../repository/api";
-import { sameBtmAndBin } from "@anagroci/contract/domain/rcnReceipt";
+import { btmNoProblem, cropYearProblem, rcnDateProblem, sameBtmAndBin } from "@anagroci/contract/domain/rcnReceipt";
 import { formatDate, todayIso } from "@anagroci/contract/domain/dateFormat";
 import type { BatchDetail } from "@anagroci/contract/types/productionBatch";
 import type { RcnReceipt } from "@anagroci/contract/types/rcnReceipt";
 
-const field = (label: string, el: ReactNode, hint?: string) => (
-  <label className="block">
-    <span className="block text-[12px] font-semibold text-warmstone-700 mb-1.5">{label}</span>
-    {el}
-    {hint && <span className="block mt-1 text-[12px] text-warmstone-500">{hint}</span>}
-  </label>
-);
-
 /**
- * Record one load arriving from a warehouse bin of this production run (Intake, step 1). The run is the page's own,
- * so only the slip is typed — no weights. `existing` is the run's receipts, for the same-BTM-same-bin warning.
+ * Record one load arriving from a warehouse bin of this production run (Intake, step 1, the warehouse's). The run is the
+ * page's own, so only the slip is typed — no weights: production weighs. `existing` is the run's receipts, for the
+ * same-BTM-same-bin warning. Each value is checked as it is typed (contract rcnReceipt.ts): amber warns and still saves,
+ * red can't be right.
  */
 export function RcnReceiptForm({ run, existing, onSaved }: { run: BatchDetail; existing: RcnReceipt[]; onSaved: (saved: RcnReceipt) => void }) {
   const [date, setDate] = useState(todayIso());
@@ -29,12 +23,21 @@ export function RcnReceiptForm({ run, existing, onSaved }: { run: BatchDetail; e
   const [btmNo, setBtmNo] = useState("");
   const [binCode, setBinCode] = useState("");
   const [saving, setSaving] = useState(false);
+  const [tried, setTried] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const duplicates = btmNo.trim() && binCode ? sameBtmAndBin(existing, btmNo, binCode) : [];
+  const problems = {
+    date: rcnDateProblem(date, todayIso()),
+    cropYear: cropYearProblem(year, date),
+    btmNo: tried || btmNo.trim() ? btmNoProblem(btmNo) : undefined,
+    binCode: tried && !binCode ? { message: "Choose the source bin the load came from.", soft: false } : undefined,
+  };
 
   async function submit(e: FormEvent) {
     e.preventDefault();
+    setTried(true);
+    if (!binCode || [problems.date, problems.cropYear, btmNoProblem(btmNo)].some((p) => p && !p.soft)) return;
     setSaving(true);
     setError(null);
     try {
@@ -50,16 +53,20 @@ export function RcnReceiptForm({ run, existing, onSaved }: { run: BatchDetail; e
   }
 
   return (
-    <form onSubmit={submit} className="space-y-4">
+    <form onSubmit={submit} className="space-y-4" noValidate>
       {/* In the order of the client's "1. RCN Receipts" register: Date, Crop Year, BTM No, Source Bin No. */}
       <div className="grid sm:grid-cols-3 gap-4">
-        {field("Date", <DateInput value={date} onChange={setDate} className={inputClass} />)}
-        {field("Crop year", <input inputMode="numeric" className={`${inputClass} tabular-nums`} value={year} onChange={(e) => setCropYear(e.target.value)} placeholder="e.g. 2026" />)}
-        {field("BTM No", <input className={`${inputClass} tabular-nums`} value={btmNo} onChange={(e) => setBtmNo(e.target.value)} placeholder="e.g. 112" />, "The number on the BTM slip that came with the load.")}
+        <Field label="Date *" problem={problems.date}><DateInput value={date} onChange={setDate} max={todayIso()} className={inputClass} /></Field>
+        <Field label="Crop year" problem={problems.cropYear}>
+          <input inputMode="numeric" className={`${inputClass} tabular-nums`} value={year} onChange={(e) => setCropYear(e.target.value)} placeholder="e.g. 2026" />
+        </Field>
+        <Field label="BTM No *" hint="The number on the BTM slip the warehouse issued for the load." problem={problems.btmNo}>
+          <input className={`${inputClass} tabular-nums`} value={btmNo} onChange={(e) => setBtmNo(e.target.value)} placeholder="e.g. 112" />
+        </Field>
       </div>
 
       <div>
-        <span className="block text-[12px] font-semibold text-warmstone-700 mb-1.5">Source bin No</span>
+        <span className="block text-[12px] font-semibold text-warmstone-700 mb-1.5">Source bin No *</span>
         <div className="grid sm:grid-cols-2 gap-3">
           {run.bins.map((b) => {
             const on = binCode === b.binCode;
@@ -74,6 +81,11 @@ export function RcnReceiptForm({ run, existing, onSaved }: { run: BatchDetail; e
             );
           })}
         </div>
+        {problems.binCode && <ProblemText problem={problems.binCode} />}
+        {/* The bin's stock is checked again when production saves the load's final weight; here it is only pointed out. */}
+        {binCode && (run.bins.find((b) => b.binCode === binCode)?.currentKg ?? 0) <= 0 && (
+          <ProblemText problem={{ message: `${binCode} shows no stock left. Please check the source bin.`, soft: true }} />
+        )}
       </div>
 
       {duplicates.length > 0 && (
@@ -84,7 +96,7 @@ export function RcnReceiptForm({ run, existing, onSaved }: { run: BatchDetail; e
       {error && <p role="alert" className="text-[12px] text-danger-700">{error}</p>}
 
       <div className="flex justify-end">
-        <Button type="submit" icon="check" disabled={saving || !date || !btmNo.trim() || !binCode}>Save RCN receipt</Button>
+        <Button type="submit" icon="check" disabled={saving}>Save RCN receipt</Button>
       </div>
     </form>
   );

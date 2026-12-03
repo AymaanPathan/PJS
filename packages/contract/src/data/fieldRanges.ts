@@ -75,6 +75,32 @@ export const USUAL_RANGES = {
   rebaggedBags: { min: 0, max: 350, unit: "bags", n: 171 },
   /** Destacking: 158 readings, 1st–99th percentile 300–3,237.94 bags. */
   destackedBags: { min: 0, max: 4000, unit: "bags", n: 158 },
+  /** Moisture of a load at production: 113 readings, 1st–99th percentile 7.01–9.89 %. */
+  intakeMoisture: { min: 6.5, max: 10.5, unit: "%", n: 113 },
+  /** Nut count of a load at production: 113 readings, 1st–99th percentile 167.12–197.88 nuts per kg. */
+  intakeNutCount: { min: 160, max: 205, unit: "nuts per kg", n: 113 },
+  /** Good kernel (production sample): 113 readings, 1st–99th percentile 210.12–257.88 g. */
+  intakeGkG: { min: 205, max: 265, unit: "g", n: 113 },
+  /** Spotted (production sample): 113 readings, 1st–99th percentile 8–28.52 g. */
+  intakeSpotG: { min: 5, max: 35, unit: "g", n: 113 },
+  /** Immature (production sample): 113 readings, 1st–99th percentile 4–28.88 g. */
+  intakeImmatureG: { min: 0, max: 35, unit: "g", n: 113 },
+  /** Oil (production sample): 113 readings, 1st–99th percentile 0–18.88 g. */
+  intakeOilG: { min: 0, max: 22, unit: "g", n: 113 },
+  /** Rejection (production sample): 113 readings, 1st–99th percentile 10.56–45.5 g. */
+  intakeRejectionG: { min: 5, max: 50, unit: "g", n: 113 },
+  /** Voids (production sample): 113 readings, 1st–99th percentile 2.48–36 g. */
+  intakeVoidsG: { min: 0, max: 40, unit: "g", n: 113 },
+  /** Shell (production sample): 113 readings, 1st–99th percentile 663.12–704.38 g. */
+  intakeShellG: { min: 655, max: 710, unit: "g", n: 113 },
+  /** Fruit waste (production sample): 113 readings, 1st–99th percentile 2–21.2 g. */
+  intakeFruitWasteG: { min: 0, max: 24, unit: "g", n: 113 },
+  /** Gross weight of a pallet: 2,960 readings, 1st–99th percentile 1,799.14–2,756.3 kg. */
+  palletGrossKg: { min: 1700, max: 2900, unit: "kg", n: 2960 },
+  /** Bags on a pallet: 2,960 readings, 1st–99th percentile 24–35 bags. */
+  palletBags: { min: 22, max: 38, unit: "bags", n: 2960 },
+  /** One weighing of empty pallets: 775 readings, 1st–99th percentile 73.75–680.26 kg. */
+  emptyPalletKg: { min: 0, max: 800, unit: "kg", n: 775 },
 } as const satisfies Record<string, UsualRange>;
 
 export type UsualRangeKey = keyof typeof USUAL_RANGES;

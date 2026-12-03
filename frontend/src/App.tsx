@@ -9,7 +9,7 @@ import { LogsPage } from "./pages/warehouse/LogsPage";
 import { SupplierAssignmentPage } from "./pages/masters/SupplierAssignmentPage";
 import { MySuppliersPage } from "./pages/MySuppliersPage";
 import { MySubmissionsPage } from "./pages/MySubmissionsPage";
-import { QUALITY_CHECK_VIEWERS, canAccessProduction, type Role } from "./data/roles";
+import { QUALITY_CHECK_VIEWERS, canAccessProduction, canReadProductionLogs, type Role } from "./data/roles";
 import { Layout } from "./components/Layout";
 import { TrackingProvider, useTracking } from "./state/TrackingContext";
 import { PendingApprovalsProvider } from "./state/PendingApprovals";
@@ -23,6 +23,7 @@ import { ProductionRunsPage } from "./pages/production/ProductionRunsPage";
 import { NewProductionRunPage } from "./pages/production/NewProductionRunPage";
 import { ProductionRunPage } from "./pages/production/ProductionRunPage";
 import { RcnReceiptPage } from "./pages/production/RcnReceiptPage";
+import { ProductionLogsPage } from "./pages/production/ProductionLogsPage";
 import { BtmListPage } from "./pages/production/BtmListPage";
 import { BtmDetailPage } from "./pages/production/BtmDetailPage";
 import { ProductionBinsListPage } from "./pages/production/ProductionBinsListPage";
@@ -229,6 +230,10 @@ function AppRoutes() {
                 <Route path="/production/runs/:code" element={<ProductionRunPage />} />
                 {/* A load (RCN receipt) has its own page, as a truck does in Reception: the run's Intake table links to it. */}
                 <Route path="/production/runs/:code/loads/:id" element={<RcnReceiptPage />} />
+                {/* Production's log is the Admin's and the Production Incharge's (contract canReadProductionLogs; the API refuses the rest). */}
+                <Route element={<RequireRole allow={(me) => canReadProductionLogs(me.role)} />}>
+                  <Route path="/production/logs" element={<ProductionLogsPage />} />
+                </Route>
               </Route>
             </Route>
 

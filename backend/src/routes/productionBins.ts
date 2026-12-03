@@ -1,0 +1,35 @@
+/**
+ * Production bins (1 Dec 2026): each day's empty pallets, dust and voids per production bin, and RCN taken out of a production
+ * bin for calibration. Thin, like calibration.ts. The production team sees them; Admin and the Production Incharge record them.
+ * The warehouse team never reaches them (18 Nov 2026: "the warehouse guy will not see the entire production process").
+ */
+import type { FastifyInstance } from "fastify";
+import type { DayEndInput, TakeOutInput } from "@anagroci/contract/types/productionBins";
+import { currentUser, requireRole } from "../auth/plugin.js";
+import { addTakeOut, deleteTakeOut, getProductionBins, saveDayEnd } from "../services/production/productionBins.js";
+import { siteFor } from "./productionBatches.js";
+
+export async function productionBinRoutes(app: FastifyInstance) {
+  const watchers = { preHandler: requireRole("admin", "production_incharge", "factory_manager") };
+  const production = { preHandler: requireRole("admin", "production_incharge") };
+
+  app.get("/api/production/batches/:code/production-bins", watchers, async (req) => {
+    const { code } = req.params as { code: string };
+    return getProductionBins(await siteFor(req), code);
+  });
+
+  app.put("/api/production/batches/:code/day-ends", production, async (req) => {
+    const { code } = req.params as { code: string };
+    return saveDayEnd(await siteFor(req), currentUser(req), code, (req.body ?? {}) as DayEndInput);
+  });
+
+  app.post("/api/production/batches/:code/take-outs", production, async (req, reply) => {
+    const { code } = req.params as { code: string };
+    return reply.code(201).send(await addTakeOut(await siteFor(req), currentUser(req), code, (req.body ?? {}) as TakeOutInput));
+  });
+
+  app.delete("/api/production/take-outs/:id", production, async (req) => {
+    const { id } = req.params as { id: string };
+    return deleteTakeOut(await siteFor(req), Number(id));
+  });
+}

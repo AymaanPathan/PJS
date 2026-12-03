@@ -1,4 +1,5 @@
-import type { CutTestGram, MoistureCheckStatus, MoistureDecision, RcnReceiptStatus } from "../domain/rcnReceipt.js";
+import type { LoadWeighing } from "../domain/dayEndWeights.js";
+import type { CutTestGram, MoistureCheckStatus, MoistureDecision, RcnQualityStatus, RcnReceiptStatus } from "../domain/rcnReceipt.js";
 
 /** One moisture check of a load (Phase 1, step 2). Numbers are kept as typed; KOR is calculated. */
 export interface MoistureCheck {
@@ -25,6 +26,8 @@ export interface RcnPallet {
   no: number;
   grossKg: string;
   bags: string;
+  /** The bags' weight as typed (1 Dec 2026); "" on a pallet weighed before it was, which counts the sheet's bags × 0.65. */
+  bagsKg: string;
   factoryBin: string;
   weighedBy: string | null;
   weighedAt: string;
@@ -52,28 +55,31 @@ export interface RcnReceipt {
   btmNo: string;
   /** The warehouse bin of the batch the load came from. */
   binCode: string;
+  /** Where its kg stand: weighing, then in the silos once the final weight is saved (domain/rcnReceipt.rcnReceiptStatus). */
   status: RcnReceiptStatus;
+  /** Where its quality stands, on its own: it never holds the kg back (domain/rcnReceipt.rcnQualityStatus). */
+  quality: RcnQualityStatus;
+  /** The Warehouse Incharge's live ask to the QFS Officer for this load's quality check; null when none is open. */
+  qualityRequest: { id: number; askedBy: string | null; askedAt: string } | null;
   /** Oldest first. */
   moistureChecks: MoistureCheck[];
   /** In the order weighed. */
   pallets: RcnPallet[];
-  /** Null until the final weight is saved. */
+  /**
+   * The load's own final weight: saved per load before 1 Dec 2026, or from the client's tally sheet. Null for a load weighed
+   * since, whose empty pallets, dust and voids are its production bins' day-end weights (domain/dayEndWeights.ts).
+   */
   finalWeight: RcnFinalWeight | null;
-  /** Production's acceptance of the warehouse's load; null until it is accepted. */
-  acceptance: RcnAcceptance | null;
+  /** Its kg, from its pallets and its own final weight or its share of the day-end weights (domain/dayEndWeights.loadWeighings). */
+  weighing: LoadWeighing;
   createdBy: string | null;
   createdAt: string;
-}
-
-export interface RcnAcceptance {
-  /** Null for a load already in the silos before production accepted loads (Nov 2026): nobody accepted it in the app. */
-  acceptedBy: string | null;
-  acceptedAt: string;
 }
 
 export interface RcnPalletInput {
   grossKg?: string;
   bags?: string;
+  bagsKg?: string;
   factoryBin?: string;
 }
 

@@ -7,24 +7,16 @@ import { RCN_STAGES, rcnReceiptStages, rcnReceiptStatus } from "../src/domain/rc
 import { pctOfNet } from "../src/domain/rcnWeighing.js";
 
 // Decision, Nov 2026: only the silos' total is known. Intake and Calibration are one stage; a load is in the silos,
-// net − dust − voids, the moment production accepts it (Lokesh, 16 Nov 2026: the warehouse weighs, "then operations
-// will accept").
+// net − dust − voids, the moment its final weight is saved (1 Dec 2026: no acceptance after it).
 describe("Intake & Calibration is one stage", () => {
-  const ok = [{ status: "approved" as const, decision: "ok" as const }];
-
-  it("a weighed load waits for production; it is Calibrated once production accepts it, with nothing left to sort", () => {
-    expect(rcnReceiptStatus(ok, { pallets: 1, finalised: false })).toBe("weighing");
-    expect(rcnReceiptStatus(ok, { pallets: 1, finalised: true })).toBe("waiting_for_acceptance");
-    expect(rcnReceiptStatus(ok, { pallets: 1, finalised: true, accepted: true })).toBe("calibrated");
-    // Steps stay any-order: a final weight saved before the moisture check still waits for that check.
-    expect(rcnReceiptStatus([], { pallets: 1, finalised: true })).toBe("waiting_for_moisture");
+  it("a load being weighed isn't in the silos yet; it is Calibrated once its final weight is saved, with nothing left to sort", () => {
+    expect(rcnReceiptStatus({ pallets: 1, finalised: false })).toBe("weighing");
+    expect(rcnReceiptStatus({ pallets: 1, finalised: true })).toBe("calibrated");
   });
 
-  it("has no separate calibration step on a load: production's acceptance is the last one", () => {
-    expect(RCN_STAGES.map((s) => s.id)).toEqual(["receipt", "moisture", "pallets", "final_weight", "acceptance"]);
-    const weighed = rcnReceiptStages({ status: "waiting_for_acceptance", moistureChecks: ok, pallets: [1], finalWeight: {}, acceptance: null });
-    expect(weighed.acceptance).toBe("current");
-    const stages = rcnReceiptStages({ status: "calibrated", moistureChecks: ok, pallets: [1], finalWeight: {}, acceptance: {} });
+  it("has no separate calibration or acceptance step on a load: the final weight is the last one", () => {
+    expect(RCN_STAGES.map((s) => s.id)).toEqual(["receipt", "moisture", "pallets", "final_weight"]);
+    const stages = rcnReceiptStages({ quality: "ok", pallets: [1], closed: true });
     expect(Object.values(stages).every((s) => s === "done")).toBe(true);
   });
 });

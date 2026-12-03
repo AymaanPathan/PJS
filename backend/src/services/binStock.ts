@@ -1,12 +1,12 @@
 /**
  * The stock of a warehouse's Bins, worked out (never stored) from everything that put RCN in or took it out: the Lots
  * reception put there, Lots that arrived on a BKT made per Lot, drying from a Bin, trucks loaded from a Bin, lots made out of
- * Bins to send (once weighed), and the loads production accepted. One function for the Warehouse activities pages and for production's choice of Bins, so the two
+ * Bins to send (once weighed), and the loads production weighed out of them. One function for the Warehouse activities pages and for production's choice of Bins, so the two
  * can never show different stock for the same Bin (contract's warehouseBinStock).
  */
 import { arrivedLots, binDryingMovements, binLotMovements, binTransferMovements, lotLinesSentOnBkts, lotsSentOnBkts, warehouseBinStock, type BinDryingRoundFacts, type WarehouseBinStock } from "@anagroci/contract/domain/productionBatch";
 import { listTransferLots } from "./transferLots.js";
-import { weighingTotals } from "@anagroci/contract/domain/rcnWeighing";
+import { runFacts, weighingsOf } from "./production/productionBins.js";
 import { prisma } from "../db.js";
 import { listReceipts } from "./receipts.js";
 import { listTransfers } from "./transfers.js";
@@ -30,25 +30,26 @@ export async function binDryingRounds(names: readonly string[]): Promise<BinDryi
 
 /**
  * Stock of every Bin at a site (`names`: the site, its stores and aliases — domain/site.ts), less the loads production runs
- * held there accepted out of them (only a Central site has any). `productionSite` narrows those runs to one site name.
+ * held there weighed out of them (final weight saved) (only a Central site has any). `productionSite` narrows those runs to one site name.
  * Without it the runs are found by the site's own names: the Warehouse activities pages and the drying check used to leave
  * production's loads out, so a Bin read more there than on production's pages (25 Nov 2026: Yakro BIN-10, BIN-16).
  */
 export async function siteBinStock(names: readonly string[], productionSite?: string): Promise<Map<string, WarehouseBinStock>> {
-  const [receipts, transfers, binRounds, accepted, transferLots] = await Promise.all([
+  const [receipts, transfers, binRounds, weighed, transferLots] = await Promise.all([
     listReceipts([...names]),
     listTransfers([...names]),
     binDryingRounds(names),
-    prisma.rcnReceipt.findMany({
-      where: { acceptedAt: { not: null }, batch: { warehouse: productionSite ?? { in: [...names] } } },
-      select: { id: true, acceptedAt: true, binCode: true, pallets: true, emptyPallets: true },
-    }),
+    prisma.productionBatch.findMany({ where: { warehouse: productionSite ?? { in: [...names] } }, select: { code: true } }),
     listTransferLots(names),
   ]);
   const lotRounds = await dryingRoundsByLot(prisma, receipts.filter((r) => r.stageData["n-drying"]).map((r) => r.lotNo ?? ""));
-  const issued = accepted.map((r) => ({
-    binCode: r.binCode, netKg: weighingTotals(r.pallets, { emptyPallets: r.emptyPallets }).netKg,
-    date: r.acceptedAt?.toISOString().slice(0, 10) ?? "", ref: r.id,
+  // A load leaves its bin once its net is known (its production bins' day-end weights, or its own final weight).
+  const facts = await runFacts(prisma, weighed.map((r) => r.code));
+  const weighings = weighingsOf(facts);
+  const issued = facts.loads.filter((l) => weighings.get(l.id)?.closed).map((l) => ({
+    binCode: l.binCode, netKg: weighings.get(l.id)!.netKg,
+    // The day it left: its own final weight's, or its day-end's (the load's date).
+    date: l.finalisedAt?.toISOString().slice(0, 10) ?? l.date, ref: l.id,
   }));
   const movements = [...binDryingMovements(binRounds), ...binTransferMovements(transfers, names), ...binLotMovements(transferLots)];
   return warehouseBinStock(receipts, arrivedLots(transfers.filter((t) => names.includes(t.toWarehouse))), lotRounds, issued, movements, lotsSentOnBkts(transfers, names), lotLinesSentOnBkts(transfers, names));

@@ -1,15 +1,14 @@
 /**
- * Production's approvals, as one queue per role (Lokesh, 16 Nov 2026, "Option 1": the warehouse enters a load's quantity
- * and quality, "then operations will accept"). Each step goes up to the role above it: a QFS Officer's moisture check to
- * the Warehouse Incharge; the warehouse's weighed load, and a QFS Officer's checks after it, to the Production Incharge.
+ * Production's approvals, as one queue per role. Each step goes up to the role above it: a QFS Officer's moisture check to
+ * the Warehouse Incharge, a QFS Officer's checks in the factory to the Production Incharge. A weighed load is no longer
+ * accepted (user, 1 Dec 2026): saving its final weight puts it in the silos, so it waits for nobody.
  * The Approvals page and its sidebar badge read the same queue, so the count is the list.
  */
 import { canRecordIntake, canRunProduction, type Role } from "../data/roles.js";
 
-export type ProductionApprovalKind = "load_acceptance" | "moisture_check" | "sizing_check" | "lot_entry";
+export type ProductionApprovalKind = "moisture_check" | "sizing_check" | "lot_entry";
 
 export const PRODUCTION_APPROVAL_LABELS: Record<ProductionApprovalKind, string> = {
-  load_acceptance: "Load to accept",
   moisture_check: "Moisture check",
   sizing_check: "Silo check (QC-2)",
   lot_entry: "Lot check",
@@ -19,7 +18,7 @@ export const PRODUCTION_APPROVAL_LABELS: Record<ProductionApprovalKind, string> 
 export function productionApprovalKinds(role: Role): ProductionApprovalKind[] {
   return [
     ...(canRecordIntake(role) ? (["moisture_check"] as const) : []),
-    ...(canRunProduction(role) ? (["load_acceptance", "sizing_check", "lot_entry"] as const) : []),
+    ...(canRunProduction(role) ? (["sizing_check", "lot_entry"] as const) : []),
   ];
 }
 

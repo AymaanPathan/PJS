@@ -14,7 +14,7 @@ const silos = (n: number) => `${n} silo${n === 1 ? "" : "s"}`;
 
 /**
  * The silo half of "Intake & Calibration", below the run's loads. Nobody weighs the 9 silos one by one (decision, Nov
- * 2026), so a load is in the silos as one total, net − dust − voids, once production accepts it: there is nothing
+ * 2026), so a load is in the silos as one total, net − dust − voids, once its final weight is saved: there is nothing
  * to sort by hand. What is left here is the silos' total, the QC-2 checks and moving nuts after a failed one.
  */
 export function CalibrationSection({ batch, receipts, calibration, can, onChanged, onGoToCooking }: {
@@ -38,7 +38,7 @@ export function CalibrationSection({ batch, receipts, calibration, can, onChange
     : next === "fix" ? "Next: in step 2, a silo failed its check. Move its nuts to the right silos."
     : ready ? `This run has ${formatKg(stock)} in the silos, ready for Cooking.`
     : stock > 0 ? "Nothing for you to do here right now. The Production Incharge or the QFS Officer does the next job."
-    : "Nothing in the silos yet. A load goes in when production accepts it.";
+    : "Nothing in the silos yet. A load goes in when its final weight is saved.";
 
   const checkStatus = checksWaiting > 0 ? `${checksWaiting} waiting for approval`
     : toCheck > 0 ? `${silos(toCheck)} to check again`
@@ -67,7 +67,7 @@ function SiloStock({ calibration }: { calibration: BatchCalibration }) {
   const { inKg, cookedKg, stockKg } = calibration.silos;
   return (
     <div className="grid sm:grid-cols-3 gap-4">
-      <StatBlock icon="input" label="Calibrated in" value={formatKg(inKg)} sub="Net − dust − voids of this run's accepted loads" />
+      <StatBlock icon="input" label="Calibrated in" value={formatKg(inKg)} sub="Net − dust − voids of this run's weighed loads" />
       <StatBlock icon="outdoor_grill" label="Cooked out" value={formatKg(cookedKg)} sub="This run's Lots" />
       <StatBlock icon="move_down" label="In the silos now" value={formatKg(stockKg)} sub="Calibrated in − cooked out" tone={stockKg > 0 ? "success" : "default"} />
     </div>

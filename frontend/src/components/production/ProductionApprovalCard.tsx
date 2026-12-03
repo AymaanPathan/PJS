@@ -2,20 +2,18 @@ import { Link } from "react-router-dom";
 import { Card } from "../ui/Card";
 import { Pill } from "../ui/Pill";
 import { ReviewBar } from "./ReviewBar";
-import { acceptApplies } from "./loadSteps";
 import { api } from "../../repository/api";
 import { formatDateTime } from "@anagroci/contract/domain/dateFormat";
 import { PRODUCTION_APPROVAL_LABELS, type ProductionApproval } from "@anagroci/contract/domain/productionApprovals";
 
 /**
  * One production item on the Approvals page: what it is, where it comes from, and the same approve / reject bar its own
- * page shows (ReviewBar), calling the same routes. A load is accepted, not approved: it has no reject (the client hasn't
- * said what refusing one means yet), so a disagreement goes to the load's page and an Admin.
+ * page shows (ReviewBar), calling the same routes. A weighed load is not here: its final weight puts it in the silos.
  */
 export function ProductionApprovalCard({ item, onDone }: { item: ProductionApproval; onDone: () => void }) {
   const run = `/production/runs/${encodeURIComponent(item.runCode)}`;
   const href = item.loadId
-    ? `${run}/loads/${encodeURIComponent(item.loadId)}?step=${item.kind === "load_acceptance" ? "acceptance" : "moisture"}`
+    ? `${run}/loads/${encodeURIComponent(item.loadId)}?step=moisture`
     : item.kind === "sizing_check" ? `${run}?stage=intake` : run;
 
   return (
@@ -41,8 +39,6 @@ export function ProductionApprovalCard({ item, onDone }: { item: ProductionAppro
 function Decision({ item, onDone }: { item: ProductionApproval; onDone: () => void }) {
   const id = item.id;
   switch (item.kind) {
-    case "load_acceptance":
-      return <ReviewBar applies={acceptApplies({ binCode: item.binCode ?? "its bin" })} approveLabel="Accept this load" onApprove={() => api.acceptRcnReceipt(String(id))} onDone={onDone} />;
     case "moisture_check":
       return <ReviewBar applies="the load's moisture check counts." onApprove={() => api.approveMoistureCheck(Number(id))} onReject={(r) => api.rejectMoistureCheck(Number(id), r)} onDone={onDone} />;
     case "sizing_check":

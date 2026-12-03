@@ -168,15 +168,15 @@ describe("warehouse bin stock, as procurement left it", () => {
     expect(splitBinCodes(" a, b/c ")).toEqual(["A", "B", "C"]);
   });
 
-  // Lokesh, 16 Nov 2026: once production accepts a load, "stock of RCN should be debited from warehouse stock".
-  it("takes the net of every load production accepted off its bin, keeping the Lots listed", () => {
+  // Lokesh, 16 Nov 2026: once a load is confirmed, "stock of RCN should be debited from warehouse stock" (its final weight, 1 Dec 2026).
+  it("takes the net of every load production weighed off its bin, keeping the Lots listed", () => {
     const inBin = { "n-bin": { "Bin Number": "BIN-03B" }, ...grn("30000") };
     const stock = warehouseBinStock([receipt("A", inBin)], [], new Map(), [{ binCode: "BIN-03B", netKg: 9500.25 }, { binCode: "BIN-03B", netKg: 499.75 }]);
     expect(stock.get("BIN-03B")).toMatchObject({ kg: 20000, issuedKg: 10000, lots: [{ receiptId: "A" }] });
   });
 
   // The workbooks' own balances go negative; a debit past the GRN stock is a real disagreement, shown as it is.
-  it("never clamps: more accepted than the bin's Lots hold leaves it below zero, and a bin with no Lots still shows its debit", () => {
+  it("never clamps: more weighed out than the bin's Lots hold leaves it below zero, and a bin with no Lots still shows its debit", () => {
     const stock = warehouseBinStock([receipt("A", { "n-bin": { "Bin Number": "BIN-03B" }, ...grn("1000") })], [], new Map(), [
       { binCode: "BIN-03B", netKg: 1200 },
       { binCode: "BIN-09", netKg: 300 },
@@ -285,7 +285,7 @@ describe("Lots that arrived on a BKT", () => {
 describe("a production load and its Bin's stock", () => {
   it("is allowed up to exactly what the Bin holds, and refused beyond it", () => {
     expect(productionLoadStockProblem("BIN-03B", 5000, 5000)).toBeNull();
-    expect(productionLoadStockProblem("BIN-03B", 5000, 5000.01)).toMatch(/^Bin BIN-03B holds 5,000 kg, less than this load's 5,000.01 kg\./);
+    expect(productionLoadStockProblem("BIN-03B", 5000, 5000.01)).toMatch(/^Bin BIN-03B holds 5,000 kg, less than this load's 5,000.01 kg\. It can't be taken out of the Bin/);
   });
 
   it("says so when the Bin is already below zero, and never claims it holds less than nothing", () => {
