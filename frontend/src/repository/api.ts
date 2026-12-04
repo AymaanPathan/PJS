@@ -19,7 +19,8 @@ import type { BatchTruckRow } from "@anagroci/contract/data/batchEntry";
 import type { AvailableBin, BatchDetail, BatchSummary } from "@anagroci/contract/types/productionBatch";
 import type { BatchLots, BoilerInput, BoilerReadingView, CoolingInput, CookRunInput, LotEntryInput, LotView, ShellingDayInput, TruckInput, TruckView } from "@anagroci/contract/types/lots";
 import type { BatchCalibration, ManualCalibrationInput, SizingCheck, SizingCheckInput } from "@anagroci/contract/types/calibration";
-import type { MoistureCheckInput, RcnFinalWeightInput, RcnPalletInput, RcnReceipt, RcnReceiptInput } from "@anagroci/contract/types/rcnReceipt";
+import type { MoistureCheckInput, RcnPalletInput, RcnReceipt, RcnReceiptInput } from "@anagroci/contract/types/rcnReceipt";
+import type { DayEndInput, ProductionBinsView, TakeOutInput } from "@anagroci/contract/types/productionBins";
 import type { ProductionApproval } from "@anagroci/contract/domain/productionApprovals";
 
 export const BASE = import.meta.env.VITE_API_BASE ?? "/api";
@@ -318,6 +319,14 @@ export const api = {
     const q = new URLSearchParams(Object.entries({ warehouse, from, to }).filter((e): e is [string, string] => Boolean(e[1])));
     return request<ChangeLogRecord[]>(`/change-log${q.size ? `?${q}` : ""}`);
   },
+  /**
+   * Production's log (Admin and Production Incharge): every saved change at the chosen factory's production, newest first,
+   * between two dates; one load's own history with `load`.
+   */
+  listProductionLogs: (from?: string, to?: string, load?: string) => {
+    const q = new URLSearchParams(Object.entries({ from, to, load }).filter((e): e is [string, string] => Boolean(e[1])));
+    return request<ChangeLogRecord[]>(prod(`/production/logs${q.size ? `?${q}` : ""}`));
+  },
   listUploadIssues: (receiptId: string) => request<UploadIssueRecord[]>(`/receipts/${encodeURIComponent(receiptId)}/upload-issues`),
   reviewUploadIssue: (receiptId: string, issueId: string) =>
     request<UploadIssueRecord>(`/receipts/${encodeURIComponent(receiptId)}/upload-issues/${encodeURIComponent(issueId)}/review`, { method: "POST" }),
@@ -548,12 +557,15 @@ export const api = {
     request<RcnReceipt>(prod(`/production/rcn-receipts/${encodeURIComponent(receiptId)}/pallets`), { method: "POST", body: JSON.stringify(p) }),
   updateRcnPallet: (palletId: number, p: RcnPalletInput) => request<RcnReceipt>(prod(`/production/rcn-pallets/${palletId}`), { method: "PUT", body: JSON.stringify(p) }),
   deleteRcnPallet: (palletId: number) => request<RcnReceipt>(prod(`/production/rcn-pallets/${palletId}`), { method: "DELETE" }),
-  saveRcnFinalWeight: (receiptId: string, f: RcnFinalWeightInput) =>
-    request<RcnReceipt>(prod(`/production/rcn-receipts/${encodeURIComponent(receiptId)}/final-weight`), { method: "POST", body: JSON.stringify(f) }),
-  /** What waits for the caller's decision in production (accept a load, approve a check). */
+  /** A run's production bins (1 Dec 2026): each day's day-end weights per production bin, each bin's stock, its take-outs. */
+  getProductionBins: (batchCode: string) => request<ProductionBinsView>(prod(`/production/batches/${encodeURIComponent(batchCode)}/production-bins`)),
+  saveDayEnd: (batchCode: string, d: DayEndInput) =>
+    request<ProductionBinsView>(prod(`/production/batches/${encodeURIComponent(batchCode)}/day-ends`), { method: "PUT", body: JSON.stringify(d) }),
+  addTakeOut: (batchCode: string, t: TakeOutInput) =>
+    request<ProductionBinsView>(prod(`/production/batches/${encodeURIComponent(batchCode)}/take-outs`), { method: "POST", body: JSON.stringify(t) }),
+  deleteTakeOut: (id: number) => request<ProductionBinsView>(prod(`/production/take-outs/${id}`), { method: "DELETE" }),
+  /** What waits for the caller's decision in production (approve a check). */
   listProductionApprovals: () => request<ProductionApproval[]>(prod("/production/approvals")),
-  acceptRcnReceipt: (receiptId: string) =>
-    request<RcnReceipt>(prod(`/production/rcn-receipts/${encodeURIComponent(receiptId)}/accept`), { method: "POST" }),
 
   // ── Production Phase 2: calibration (the silos as one total, QC-2, manual re-sizing). A load's final weight is its calibration. ──
   getBatchCalibration: (code: string) => request<BatchCalibration>(prod(`/production/batches/${encodeURIComponent(code)}/calibration`)),

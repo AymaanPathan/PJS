@@ -8,6 +8,7 @@ import { SheetRef } from "../../components/ui/SheetRef";
 import { StepNav, type StepItem, type StepState } from "../../components/ui/StepNav";
 import { PRODUCTION_STAGES, BatchStatusPill, formatTonnes, useSiteHrefs, type ProductionStageId } from "../../components/production/batchUi";
 import { binQualityColumns, lotQualityColumns } from "../../components/production/binQualityColumns";
+import { ProductionBinsSection } from "../../components/production/ProductionBinsSection";
 import { IntakeStage } from "../../components/production/IntakeStage";
 import { CalibrationSection } from "../../components/production/CalibrationSection";
 import { CookingSection } from "../../components/production/CookingSection";
@@ -16,7 +17,10 @@ import { ColourSortSection } from "../../components/production/ColourSortSection
 import { useBatch, useBatchCalibration, useBatchLots } from "../../state/productionBatches";
 import { useRcnReceipts } from "../../state/rcnReceipts";
 import { useProductionPermissions } from "../../state/AuthContext";
-import { RCN_RECEIPT_STATUS_LABELS, isIntakeDone, type RcnReceiptStatus } from "@anagroci/contract/domain/rcnReceipt";
+import {
+  RCN_QUALITY_STATUS_LABELS, RCN_QUALITY_WAITS_ON, RCN_RECEIPT_STATUS_LABELS, RCN_STATUS_WAITS_ON, isIntakeDone,
+  type RcnQualityStatus, type RcnReceiptStatus,
+} from "@anagroci/contract/domain/rcnReceipt";
 import { formatDate, formatDateTime } from "@anagroci/contract/domain/dateFormat";
 import type { LotInBin } from "@anagroci/contract/domain/productionBatch";
 import type { BatchBinView, BatchDetail } from "@anagroci/contract/types/productionBatch";
@@ -28,17 +32,12 @@ const LOT_NOTE: Record<LotInBin["state"], string | null> = {
   weighed_with_other_lots: "weighed with other Lots on the truck",
 };
 
-/** The doc's "next person" column, for what the run's loads are waiting on. */
-const WAITING_ORDER: RcnReceiptStatus[] = ["waiting_for_moisture", "moisture_pending", "on_hold", "waiting_for_weighing", "weighing", "waiting_for_acceptance"];
-const NEXT_PERSON: Record<RcnReceiptStatus, string> = {
-  waiting_for_moisture: "QFS Officer",
-  moisture_pending: "Warehouse Incharge",
-  on_hold: "QFS Officer, to re-check",
-  waiting_for_weighing: "weighing team",
-  weighing: "weighing team, to finish",
-  waiting_for_acceptance: "Production Incharge, to accept",
-  calibrated: "nobody, done",
-};
+/**
+ * The doc's "next person" column, for what the run's loads are waiting on. A load's quality and its kg move side by side
+ * (30 Nov 2026), so each is counted on its own: one load can wait on the QFS Officer and on production at once.
+ */
+const QUALITY_WAITS: RcnQualityStatus[] = ["not_asked", "asked", "pending_approval", "on_hold"];
+const KG_WAITS: RcnReceiptStatus[] = ["waiting_for_weighing", "weighing"];
 
 type View = ProductionStageId | "bins" | "history";
 const isView = (v: string | null): v is View => v === "bins" || v === "history" || PRODUCTION_STAGES.some((s) => s.id === v);
@@ -100,8 +99,11 @@ export function ProductionRunPage() {
   const show = (v: View) => setParams((p) => { const next = new URLSearchParams(p); next.set("stage", v); return next; }, { replace: true });
   const stage = shownStages.find((s) => s.id === view);
 
-  const waiting = WAITING_ORDER.map((st) => [st, loads.filter((r) => r.status === st).length] as const).filter(([, n]) => n > 0);
-  // The warehouse records and weighs the loads; everything from their acceptance on is production's.
+  const waiting = [
+    ...QUALITY_WAITS.map((q) => ({ key: q, n: loads.filter((r) => r.quality === q).length, what: `quality: ${RCN_QUALITY_STATUS_LABELS[q]}`, who: RCN_QUALITY_WAITS_ON[q]! })),
+    ...KG_WAITS.map((st) => ({ key: st, n: loads.filter((r) => r.status === st).length, what: RCN_RECEIPT_STATUS_LABELS[st].toLowerCase(), who: RCN_STATUS_WAITS_ON[st]! })),
+  ].filter((w) => w.n > 0);
+  // The warehouse records the loads and production weighs them; everything after the weighing is production's.
   const can = { canFloor: perm.factory, canCheck: perm.factoryCheck, canReview: perm.factory };
   const loadingText = (e: string | null | undefined) => <p className="text-[13px] text-warmstone-500">{e ?? "Loading…"}</p>;
 
@@ -132,8 +134,8 @@ export function ProductionRunPage() {
               <p className="mt-1.5 text-[13px] font-semibold text-warmstone-900">{loads.length === 0 ? "Record the first load in Intake." : "Nothing is waiting."}</p>
             ) : (
               <ul className="mt-1.5 space-y-1">
-                {waiting.map(([st, n]) => (
-                  <WaitingLine key={st} n={n} what={`load${n === 1 ? "" : "s"} ${RCN_RECEIPT_STATUS_LABELS[st].toLowerCase()}`} who={NEXT_PERSON[st]} />
+                {waiting.map((w) => (
+                  <WaitingLine key={w.key} n={w.n} what={`load${w.n === 1 ? "" : "s"} · ${w.what}`} who={w.who} />
                 ))}
                 {checksWaiting + entriesWaiting > 0 && (
                   <WaitingLine n={checksWaiting + entriesWaiting} what={`quality check${checksWaiting + entriesWaiting === 1 ? "" : "s"} to approve`} who="Production Incharge" />
@@ -186,7 +188,13 @@ export function ProductionRunPage() {
 
           {view === "intake" && (
             <>
-              <IntakeStage run={run} receipts={loads} can={{ canReceive: perm.intake, canEnterMoisture: perm.moistureCheck, canReview: perm.intake, canAccept: perm.factory }} onChanged={onChanged} />
+              <IntakeStage run={run} receipts={loads} can={{ canReceive: perm.intake, canEnterMoisture: perm.moistureCheck, canReview: perm.intake, canWeigh: perm.weigh }} onChanged={onChanged} />
+              {/* Production runs by production bin (1 Dec 2026): the production team's, as the silos are. */}
+              {perm.productionBins && (
+                <div className="pt-4">
+                  <ProductionBinsSection batchCode={run.code} loads={loads} canEdit={perm.weigh} onChanged={onChanged} />
+                </div>
+              )}
               {/* The silos are the factory's: the production team's to see. */}
               {perm.seeFactory && (
                 <div className="pt-4">
@@ -248,7 +256,7 @@ function BinsAndLots({ run }: { run: BatchDetail }) {
   const binColumns: Column<BatchBinView>[] = [
     { ...textCol<BatchBinView>("Bin", (b) => b.binCode, { mono: true, strong: true }), render: (b) => <Link to={`/masters/bins/${encodeURIComponent(b.binCode)}`} className="font-mono font-semibold hover:text-brand-700">{b.binCode}</Link> },
     { ...kgCol<BatchBinView>("Planned", (b) => b.plannedKg), render: (b) => formatTonnes(b.plannedKg) },
-    { ...kgCol<BatchBinView>("Accepted by production", (b) => b.issuedKg), render: (b) => formatTonnes(b.issuedKg) },
+    { ...kgCol<BatchBinView>("Weighed out by production", (b) => b.issuedKg), render: (b) => formatTonnes(b.issuedKg) },
     { ...kgCol<BatchBinView>("In bin now", (b) => b.currentKg), render: (b) => formatTonnes(b.currentKg) },
     numCol("Lots", (b) => b.lots.length, { digits: 0 }),
     // The Bin's quality, not its trucks (26 Nov 2026, user).
@@ -277,7 +285,7 @@ function BinsAndLots({ run }: { run: BatchDetail }) {
     <div className="space-y-5">
       <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <StatBlock icon="inventory_2" label="Planned" value={formatTonnes(run.plannedKg)} sub={`≈ ${run.days} days at 150 t/day`} />
-        <StatBlock icon="warehouse" label="Still in warehouse bins" value={formatTonnes(inBinsKg)} sub="Procurement stock, less the loads production accepted" />
+        <StatBlock icon="warehouse" label="Still in warehouse bins" value={formatTonnes(inBinsKg)} sub="Procurement stock, less the loads production weighed out" />
         <StatBlock icon="receipt_long" label="Lots in its bins" value={String(lots.length)} sub="Each traces back to its truck" />
         <StatBlock icon="event" label="Estimated end" value={run.endDate ? formatDate(run.endDate) : "-"} />
       </div>
@@ -285,7 +293,7 @@ function BinsAndLots({ run }: { run: BatchDetail }) {
       <Card>
         <div className="px-5 pt-4 pb-3">
           <CardTitle>Warehouse bins</CardTitle>
-          <p className="text-[12px] text-warmstone-500 mt-0.5">Planned is the bin's stock when the run was started. Each load production accepts leaves the bin at its net weight.</p>
+          <p className="text-[12px] text-warmstone-500 mt-0.5">Planned is the bin's stock when the run was started. Each load leaves the bin at its net weight once production saves its final weight.</p>
         </div>
         <div className="px-5 pb-5"><DataTable pageSize={PRODUCTION_PAGE_SIZE} columns={binColumns} rows={run.bins} keyFn={(b) => b.binCode} /></div>
       </Card>

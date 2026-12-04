@@ -1,25 +1,24 @@
-import { useState, type FormEvent } from "react";
+import { useState } from "react";
 import { ReviewBar } from "./ReviewBar";
+import { MoistureCheckForm, FiguresRow, SHEET_FIELDS } from "./MoistureCheckForm";
 import { Button } from "../ui/Button";
-import { Field, Input } from "../ui/Input";
 import { Pill } from "../ui/Pill";
 import { api, ApiError } from "../../repository/api";
-import {
-  DEFAULT_SAMPLE_G, MOISTURE_DECISION_LABELS, canTakeMoistureCheck, moistureCheckError, qualityFigures,
-  type MoistureDecision,
-} from "@anagroci/contract/domain/rcnReceipt";
+import { MOISTURE_DECISION_LABELS, askQualityProblem, moistureCheckRefusal } from "@anagroci/contract/domain/rcnReceipt";
 import { formatDateTime } from "@anagroci/contract/domain/dateFormat";
-import type { MoistureCheck, MoistureCheckInput, RcnReceipt } from "@anagroci/contract/types/rcnReceipt";
+import type { MoistureCheck, RcnReceipt } from "@anagroci/contract/types/rcnReceipt";
 
 /**
- * Step 2 of a load, the client's "2. Input RCN Quality report": "is this load dry enough?" The QFS Officer's check waits
- * for the Incharge; an Incharge's or Admin's own applies at once (the server decides, by role; `direct` only words the
- * button).
+ * The load's quality check, the client's "2. Input RCN Quality report" (user, 30 Nov 2026): the Warehouse Incharge asks the
+ * QFS Officer for it, the QFS Officer fills it in (here, or on their Quality checks page) and sends it, and the Warehouse
+ * Incharge approves it. An Admin may enter one directly. It never holds the weighing back.
  */
-export function MoistureCard({ receipt, canEnter, canReview, direct, onChanged }: {
+export function MoistureCard({ receipt, canAsk, canEnter, direct, onChanged }: {
   receipt: RcnReceipt;
+  /** Ask the QFS Officer, cancel the ask, approve or reject their check (Admin / Warehouse Incharge). */
+  canAsk: boolean;
+  /** Fill the check in (the QFS Officer once asked; an Admin directly). */
   canEnter: boolean;
-  canReview: boolean;
   direct: boolean;
   onChanged: () => void;
 }) {
@@ -27,30 +26,43 @@ export function MoistureCard({ receipt, canEnter, canReview, direct, onChanged }
   const pending = checks.find((c) => c.status === "submitted");
   const current = pending ?? checks.filter((c) => c.status === "approved").at(-1);
   const earlier = checks.filter((c) => c !== current).reverse();
+  const ask = receipt.qualityRequest;
+  const canFill = canEnter && moistureCheckRefusal(receipt.quality, !direct) === null;
 
   return (
     <div className="space-y-4">
-      {receipt.status === "on_hold" && current && (
+      {receipt.quality === "on_hold" && current && (
         <p className="rounded-xl border border-danger-200 bg-danger-50 text-danger-800 px-4 py-3 text-[12px]">
-          <b>On hold:</b> moisture was {current.moisture} %. Take a new sample once the load has dried.
+          <b>Failed:</b> moisture was {current.moisture} %. The weighing goes on; ask for a new check once the load has dried.
         </p>
       )}
 
       {current && <CheckDetails check={current} />}
-      {/* Always open (any order); only a check already waiting for approval holds a new one back. */}
-      {canTakeMoistureCheck(receipt.status) && (
-        canEnter ? <MoistureForm receiptId={receipt.id} direct={direct} onSaved={onChanged} /> : !current && <p className="text-[13px] text-warmstone-500">Waiting for the QFS Officer's check.</p>
+
+      {ask && !pending && (
+        <p className="rounded-xl border border-ambernut-200 bg-ambernut-50 text-ambernut-900 px-4 py-3 text-[12px]">
+          {ask.askedBy ?? "The Warehouse Incharge"} asked the QFS Officer for this check on {formatDateTime(ask.askedAt)}.
+          {canEnter ? "" : " It shows on their Quality checks page."}
+        </p>
       )}
 
-      {pending && (canReview ? (
+      {canAsk && <AskBar receipt={receipt} onChanged={onChanged} />}
+
+      {canFill && <MoistureCheckForm receiptId={receipt.id} direct={direct} onSaved={onChanged} />}
+      {canEnter && !canFill && !pending && receipt.quality !== "ok" && (
+        <p className="text-[13px] text-warmstone-500">The Warehouse Incharge hasn't asked for a quality check of this load yet.</p>
+      )}
+      {!canAsk && !canEnter && !current && !ask && <p className="text-[13px] text-warmstone-500">Not asked yet: the Warehouse Incharge asks the QFS Officer for it.</p>}
+
+      {pending && (canAsk ? (
         <ReviewBar
-          applies={pending.decision === "ok" ? "the load moves to Waiting for weighing." : "the load goes On hold."}
+          applies={pending.decision === "ok" ? "the load's quality is OK." : "the load's quality is Failed · on hold."}
           onApprove={() => api.approveMoistureCheck(pending.id)}
           onReject={(reason) => api.rejectMoistureCheck(pending.id, reason)}
           onDone={onChanged}
         />
       ) : (
-        <p className="rounded-xl border border-ambernut-200 bg-ambernut-50 text-ambernut-900 px-4 py-3 text-[12px]">Submitted. Waiting for the Warehouse Incharge to approve.</p>
+        <p className="rounded-xl border border-ambernut-200 bg-ambernut-50 text-ambernut-900 px-4 py-3 text-[12px]">Sent. Waiting for the Warehouse Incharge to approve.</p>
       ))}
 
       {earlier.length > 0 && (
@@ -71,105 +83,44 @@ export function MoistureCard({ receipt, canEnter, canReview, direct, onChanged }
 }
 
 /**
- * The client's "2. Input RCN Quality report" columns, in its order and in its words, so the form reads like the sheet:
- * Nut Count, Moisture, Sample Weight, then the cut test's grams.
+ * The Warehouse Incharge's side: ask the QFS Officer for the check (again, after a failed or an earlier one), or take the
+ * ask back. Asking puts the load on the QFS Officer's Quality checks page at once (live updates).
  */
-const SHEET_FIELDS: { key: keyof MoistureCheckInput; label: string; placeholder?: string }[] = [
-  { key: "nutCount", label: "Nut Count", placeholder: "e.g. 180" },
-  { key: "moisture", label: "Moisture (%)", placeholder: "e.g. 9.8" },
-  { key: "sampleG", label: "Sample Weight (g)" },
-  { key: "gkG", label: "GK (g)" },
-  { key: "spotG", label: "Spot (g)" },
-  { key: "immatureG", label: "Immature (g)" },
-  { key: "oilG", label: "Oil (g)" },
-  { key: "rejectionG", label: "Rejection (g)" },
-  { key: "voidsG", label: "Voids (g)" },
-  { key: "shellG", label: "Shell (g)" },
-  { key: "fruitWasteG", label: "Fruit Waste (g)" },
-];
-
-/** The sheet's formula columns, worked out with its own factor (contract qualityFigures); "-" until their parts are in. */
-function FiguresRow({ values }: { values: Parameters<typeof qualityFigures>[0] }) {
-  const f = qualityFigures(values);
-  const lbs = (n: number | null) => (n === null ? "-" : n.toFixed(2));
-  const pct = (n: number | null) => (n === null ? "-" : `${n.toFixed(2)} %`);
-  const items: [string, string][] = [
-    ["KOR (lbs)", lbs(f.kor)], ["SHOT (lbs)", lbs(f.shot)], ["FOT (lbs)", lbs(f.fot)],
-    ["Fruit Waste %", pct(f.fruitWastePct)], ["GK-Yield %", pct(f.gkYieldPct)], ["Total Yield %", pct(f.totalYieldPct)],
-  ];
-  return (
-    <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2">
-      {items.map(([label, value]) => (
-        <div key={label} className="rounded-xl bg-warmstone-50 border border-warmstone-200 px-3 py-2">
-          <span className="block text-[11px] font-semibold text-warmstone-500">{label}</span>
-          <span className="block text-[13px] font-bold text-warmstone-900 tabular-nums">{value}</span>
-        </div>
-      ))}
-    </div>
-  );
-}
-
-function MoistureForm({ receiptId, direct, onSaved }: { receiptId: string; direct: boolean; onSaved: () => void }) {
-  const [v, setV] = useState<MoistureCheckInput>({ sampleG: DEFAULT_SAMPLE_G });
-  const [saving, setSaving] = useState(false);
+function AskBar({ receipt, onChanged }: { receipt: RcnReceipt; onChanged: () => void }) {
+  const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const set = (key: keyof MoistureCheckInput) => (e: { target: { value: string } }) => setV((p) => ({ ...p, [key]: e.target.value }));
+  const ask = receipt.qualityRequest;
+  const refused = askQualityProblem(receipt.quality);
+  if (!ask && refused) return null;
 
-  async function submit(e: FormEvent) {
-    e.preventDefault();
-    const problem = moistureCheckError(v);
-    if (problem) return setError(problem);
-    setSaving(true);
+  async function run(call: () => Promise<unknown>) {
+    setBusy(true);
     setError(null);
     try {
-      await api.submitMoistureCheck(receiptId, v);
-      onSaved();
+      await call();
+      onChanged();
     } catch (err) {
       setError(err instanceof ApiError ? err.message : String(err));
-      setSaving(false);
+    } finally {
+      setBusy(false);
     }
   }
 
+  const again = receipt.moistureChecks.some((c) => c.status === "approved");
   return (
-    <form onSubmit={submit} className="space-y-5">
-      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
-        {SHEET_FIELDS.map((f) => (
-          <Field key={f.key} label={f.label}>
-            <Input numeric value={v[f.key] ?? ""} onChange={set(f.key)} placeholder={f.placeholder} />
-          </Field>
-        ))}
-      </div>
-
-      <div>
-        <p className="text-[12px] font-semibold text-warmstone-700 mb-1.5">Worked out</p>
-        <FiguresRow values={v} />
-      </div>
-
-      <div>
-        <p className="text-[12px] font-semibold text-warmstone-700 mb-1.5">Result</p>
-        <div className="flex flex-wrap gap-2">
-          {(["ok", "hold"] as MoistureDecision[]).map((d) => {
-            const on = v.decision === d;
-            const tone = d === "ok" ? "border-success-600 bg-success-50 text-success-800" : "border-danger-600 bg-danger-50 text-danger-700";
-            return (
-              <button
-                key={d} type="button" aria-pressed={on}
-                onClick={() => setV((p) => ({ ...p, decision: d }))}
-                className={`px-4 py-2 rounded-xl border text-[13px] font-semibold transition-colors ${on ? tone : "border-warmstone-200 bg-white text-warmstone-800 hover:bg-warmstone-50"}`}
-              >
-                {d === "ok" ? "OK · dry enough" : "Hold · too wet, check again"}
-              </button>
-            );
-          })}
+    <div className="space-y-1.5">
+      {ask ? (
+        <Button variant="secondary" icon="close" disabled={busy} onClick={() => void run(() => api.cancelQualityRequest(ask.id))}>Take back the request</Button>
+      ) : (
+        <div className="flex flex-wrap items-center gap-3">
+          <Button icon="science" disabled={busy} onClick={() => void run(() => api.openQualityRequest("production_intake", { kind: "load", loadId: receipt.id }))}>
+            {again ? "Ask QFS for a new check" : "Ask QFS for the quality check"}
+          </Button>
+          <span className="text-[12px] text-warmstone-500">The QFS Officer sees it on their Quality checks page; you approve their check here or in Approvals.</span>
         </div>
-      </div>
-
+      )}
       {error && <p role="alert" className="text-[12px] text-danger-700">{error}</p>}
-      <div className="flex items-center justify-end gap-3">
-        {!direct && <span className="text-[12px] text-warmstone-500">The Warehouse Incharge approves it before it counts.</span>}
-        <Button type="submit" icon={direct ? "check" : "send"} disabled={saving}>{direct ? "Save quality check" : "Send for approval"}</Button>
-      </div>
-    </form>
+    </div>
   );
 }
 

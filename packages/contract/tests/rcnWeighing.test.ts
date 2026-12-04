@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
-import { acceptanceProblem, canTakeMoistureCheck, rcnReceiptStatus } from "../src/domain/rcnReceipt";
-import { emptyPalletCountNote, finalWeightError, palletError, weighingTotals } from "../src/domain/rcnWeighing";
+import { rcnReceiptStatus } from "../src/domain/rcnReceipt";
+import { JUTE_BAG_KG, emptyPalletCountNote, finalWeightError, finalWeightProblems, palletBagsKg, palletError, palletProblems, weighingTotals } from "../src/domain/rcnWeighing";
 
 /**
  * BTM 130 exactly as in the client's "19. RCN Receipts Tally Sheet" (Online sheet, 17/08/2026, BIN-10 → ANA-10):
@@ -36,34 +36,79 @@ describe("weighing totals, as the client's tally sheet", () => {
   it("treats blank dust and voids as not recorded (BTM 131 onward has none)", () => {
     expect(weighingTotals(pallets, { emptyPallets }).toSilosKg).toBe(98009.7);
   });
+
+  // User, 1 Dec 2026: "Bags Weight (kg) should be manual". The pallets above have none typed, as every pallet weighed before
+  // that day: they keep the sheet's =J*0.65, which is why BTM 130 still matches the client's pivot to the decimal.
+  it("takes each pallet's bags' weight as typed, and the sheet's bags × 0.65 only where none was typed", () => {
+    expect(palletBagsKg({ bags: "30" })).toBeCloseTo(30 * JUTE_BAG_KG);
+    expect(palletBagsKg({ bags: "30", bagsKg: "" })).toBeCloseTo(19.5);
+    expect(palletBagsKg({ bags: "30", bagsKg: null })).toBeCloseTo(19.5);
+    expect(palletBagsKg({ bags: "30", bagsKg: "21" })).toBe(21);
+    // One typed (21 kg for 30 bags), one from before (31 × 0.65 = 20.15): 41.15 kg of bags, off 4,579.2 kg gross.
+    const mixed = [{ grossKg: "2308.9", bags: "30", bagsKg: "21" }, { grossKg: "2270.3", bags: "31" }];
+    expect(weighingTotals(mixed)).toMatchObject({ bags: 61, grossKg: 4579.2, bagsKg: 41.15, netKg: 4538.05 });
+  });
 });
 
 describe("pallet form", () => {
-  const ok = { grossKg: "2308.9", bags: "30", factoryBin: "ANA-10" };
+  const ok = { grossKg: "2308.9", bags: "30", bagsKg: "19.5", factoryBin: "ANA-10" };
 
-  it("accepts a real row", () => expect(palletError(ok)).toBeNull());
+  it("finds nothing to say about a real row", () => expect(palletProblems(ok)).toEqual({}));
+
+  it("never refuses a real pallet of BTM 130, the light part-pallets included", () => {
+    for (const [g, b] of BTM_130) expect(palletError({ grossKg: String(g), bags: String(b), bagsKg: String(b * JUTE_BAG_KG), factoryBin: "ANA-10" })).toBeNull();
+  });
 
   it("refuses what can't be a pallet, and says why", () => {
     expect(palletError({ ...ok, grossKg: "" })).toMatch(/gross weight/);
-    expect(palletError({ ...ok, grossKg: "0" })).toMatch(/above 0/);
+    expect(palletError({ ...ok, grossKg: "0" })).toMatch(/more than 0/);
+    expect(palletError({ ...ok, grossKg: "-5" })).toMatch(/can't be negative/);
+    expect(palletError({ ...ok, grossKg: "23o8" })).toMatch(/must be a number/);
     expect(palletError({ ...ok, bags: "30.5" })).toMatch(/whole number/);
-    expect(palletError({ ...ok, factoryBin: " " })).toMatch(/factory bin/);
+    expect(palletError({ ...ok, factoryBin: " " })).toMatch(/production bin/);
+    expect(palletError({ ...ok, factoryBin: "ANA 10" })).toMatch(/Letters, numbers/);
+    // Typed on the scale now: a blank is asked for, like the gross weight and the bags.
+    expect(palletError({ ...ok, bagsKg: "" })).toMatch(/Enter the bags weight/);
+    expect(palletError({ ...ok, bagsKg: "-2" })).toMatch(/can't be negative/);
+    expect(palletError({ ...ok, bagsKg: "0" })).toMatch(/more than 0/);
+  });
+
+  it("warns, and still saves, bags that weigh as much as the whole pallet", () => {
+    expect(palletProblems({ ...ok, bagsKg: "2308.9" }).bagsKg).toMatchObject({ soft: true, message: expect.stringMatching(/as much as the whole pallet/) });
+    expect(palletError({ ...ok, bagsKg: "2308.9" })).toBeNull();
+  });
+
+  it("warns, and still saves, a weight or bag count outside the tally sheet's usual, or one that doesn't fit the bags", () => {
+    expect(palletProblems({ ...ok, grossKg: "3500" }).grossKg).toMatchObject({ soft: true, message: expect.stringMatching(/usual range \(1,700–2,900 kg\)/) });
+    expect(palletProblems({ ...ok, bags: "45" }).bags?.soft).toBe(true);
+    // 2,000 kg on 20 bags is 100 kg a bag: a slip in one of the two.
+    expect(palletProblems({ ...ok, grossKg: "2000", bags: "20" }).grossKg).toMatchObject({ soft: true, message: expect.stringMatching(/100 kg in each bag/) });
+    expect(palletError({ ...ok, grossKg: "3500", bags: "45" })).toBeNull();
   });
 });
 
 describe("final weight form", () => {
   it("needs a weighed pallet and the empty pallets' weight; dust and voids are optional", () => {
-    expect(finalWeightError({ emptyPallets }, 0)).toMatch(/at least one pallet/);
-    expect(finalWeightError({ emptyPallets: [] }, 45)).toMatch(/empty pallets' weight/);
-    expect(finalWeightError({ emptyPallets: [{ weightKg: "", count: "" }] }, 45)).toMatch(/empty pallets' weight/);
-    expect(finalWeightError({ emptyPallets }, 45)).toBeNull();
-    expect(finalWeightError({ emptyPallets, dustKg: "925.7", voidsKg: "0.5" }, 45)).toBeNull();
+    expect(finalWeightError({ emptyPallets }, [])).toMatch(/at least one pallet/);
+    expect(finalWeightError({ emptyPallets: [] }, pallets)).toMatch(/empty pallets' weight/);
+    expect(finalWeightError({ emptyPallets: [{ weightKg: "", count: "" }] }, pallets)).toMatch(/empty pallets' weight/);
+    expect(finalWeightError({ emptyPallets }, pallets)).toBeNull();
+    expect(finalWeightError({ emptyPallets, dustKg: "925.7", voidsKg: "0.5" }, pallets)).toBeNull();
   });
 
   it("refuses bad numbers", () => {
-    expect(finalWeightError({ emptyPallets: [{ weightKg: "-3" }] }, 1)).toMatch(/above 0/);
-    expect(finalWeightError({ emptyPallets: [{ weightKg: "300", count: "4.5" }] }, 1)).toMatch(/whole number/);
-    expect(finalWeightError({ emptyPallets, dustKg: "-1" }, 45)).toMatch(/Dust/);
+    expect(finalWeightError({ emptyPallets: [{ weightKg: "-3" }] }, pallets)).toMatch(/can't be negative/);
+    expect(finalWeightError({ emptyPallets: [{ weightKg: "0" }] }, pallets)).toMatch(/more than 0/);
+    expect(finalWeightError({ emptyPallets: [{ weightKg: "300", count: "4.5" }] }, pallets)).toMatch(/whole number/);
+    expect(finalWeightError({ emptyPallets, dustKg: "-1" }, pallets)).toMatch(/Dust/);
+  });
+
+  it("warns, and still saves, an unusual weighing and figures that can't add up", () => {
+    expect(finalWeightProblems({ emptyPallets: [{ weightKg: "1500" }] }, pallets).stacks[0]?.weightKg?.soft).toBe(true);
+    const heavyDust = finalWeightProblems({ emptyPallets, dustKg: "99000" }, pallets);
+    expect(heavyDust.form).toMatchObject({ soft: true, message: expect.stringMatching(/more than the net weight/) });
+    expect(finalWeightError({ emptyPallets, dustKg: "99000" }, pallets)).toBeNull();
+    expect(finalWeightProblems({ emptyPallets: [{ weightKg: "200000" }] }, pallets).form?.message).toMatch(/as much as the whole gross weight/);
   });
 
   it("notes, without refusing, empty-pallet counts that don't match the pallets weighed", () => {
@@ -74,25 +119,10 @@ describe("final weight form", () => {
 });
 
 describe("receipt status through weighing", () => {
-  const ok = [{ status: "approved", decision: "ok" }] as const;
-
-  it("waits for weighing, is weighing once a pallet is on, waits for production once the final weight is saved, and is Calibrated once accepted", () => {
-    expect(rcnReceiptStatus([...ok])).toBe("waiting_for_weighing");
-    expect(rcnReceiptStatus([...ok], { pallets: 3, finalised: false })).toBe("weighing");
-    expect(rcnReceiptStatus([...ok], { pallets: 3, finalised: true })).toBe("waiting_for_acceptance");
-    expect(rcnReceiptStatus([...ok], { pallets: 3, finalised: true, accepted: true })).toBe("calibrated");
-  });
-
-  it("a moisture check can be taken at any step, except while one is waiting for approval", () => {
-    const statuses = ["waiting_for_moisture", "moisture_pending", "on_hold", "waiting_for_weighing", "weighing", "waiting_for_acceptance", "calibrated"] as const;
-    expect(statuses.map(canTakeMoistureCheck)).toEqual([true, false, true, true, true, true, true]);
-  });
-
-  // Production accepts only what the warehouse finished: quality OK and approved, and the net known (final weight).
-  it("can be accepted only once weighed with its moisture approved OK, and only once", () => {
-    const statuses = ["waiting_for_moisture", "moisture_pending", "on_hold", "waiting_for_weighing", "weighing", "waiting_for_acceptance", "calibrated"] as const;
-    expect(statuses.map((s) => acceptanceProblem(s) === null)).toEqual([false, false, false, false, false, true, false]);
-    expect(acceptanceProblem("weighing")).toMatch(/final weight/);
-    expect(acceptanceProblem("calibrated")).toMatch(/already accepted/);
+  // 1 Dec 2026: no acceptance after the weighing; the saved final weight is what puts the load in the silos.
+  it("waits for weighing, is weighing once a pallet is on, and is Calibrated (in the silos) once the final weight is saved", () => {
+    expect(rcnReceiptStatus({ pallets: 0, finalised: false })).toBe("waiting_for_weighing");
+    expect(rcnReceiptStatus({ pallets: 3, finalised: false })).toBe("weighing");
+    expect(rcnReceiptStatus({ pallets: 3, finalised: true })).toBe("calibrated");
   });
 });

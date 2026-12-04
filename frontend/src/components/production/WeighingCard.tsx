@@ -1,37 +1,44 @@
 import { useState, type FormEvent, type ReactNode } from "react";
 import { Button } from "../ui/Button";
-import { Field, Input, inputClass } from "../ui/Input";
+import { ProblemText, inputClass } from "../ui/Input";
 import { api, ApiError } from "../../repository/api";
-import { JUTE_BAG_KG, finalWeightError, palletError, weighingTotals, type WeighingTotals } from "@anagroci/contract/domain/rcnWeighing";
-import { formatDateTime } from "@anagroci/contract/domain/dateFormat";
+import { palletBagsKg, palletProblems } from "@anagroci/contract/domain/rcnWeighing";
+import { TotalsBox } from "./DayEndWeights";
+import { Pill } from "../ui/Pill";
+import { Link } from "react-router-dom";
+import type { FieldProblem } from "@anagroci/contract/domain/fieldRules";
+import { formatDate, formatDateTime } from "@anagroci/contract/domain/dateFormat";
 import type { RcnPallet, RcnPalletInput, RcnReceipt } from "@anagroci/contract/types/rcnReceipt";
 
 const cellInput = `${inputClass} tabular-nums`;
 const kg2 = (n: number) => n.toLocaleString("en-US", { maximumFractionDigits: 2 });
 
 /**
- * A load's weighing, as the client's "19. RCN Receipts Tally Sheet" records it, in three plain parts: the pallets
- * (their Online sheet's columns), the empty pallets with dust and voids, then their Print form's totals box in its own
- * words. Totals are worked out with the same contract function the server uses. Parts can be filled in any order; the
- * second is saved again to correct it. Read-only for someone who can't weigh.
+ * A load's weighing, as the client's "19. RCN Receipts Tally Sheet" records it, in three plain parts: the pallets (their
+ * Online sheet's columns), where its empty pallets, dust and voids stand, then the Print form's totals box in its own words.
+ * Since 1 Dec 2026 the empty pallets, dust and voids are each production bin's day-end weights, entered on the run's page
+ * (Production bins); a load weighed before then, or uploaded from the tally sheet, keeps its own. Totals are the server's
+ * (receipt.weighing). Production weighs (30 Nov 2026); read-only for everyone else.
  */
-export function WeighingCard({ receipt, canEdit, onChanged }: { receipt: RcnReceipt; canEdit: boolean; onChanged: () => void }) {
+export function WeighingCard({ receipt, canEdit, productionBins, onChanged }: {
+  receipt: RcnReceipt;
+  canEdit: boolean;
+  /** The production bins this run's pallets already went into, offered while typing one. */
+  productionBins: string[];
+  onChanged: () => void;
+}) {
   return (
     <div className="space-y-6">
+      {!canEdit && <p className="text-[12px] text-warmstone-500">Production weighs the load on the scale in the production area. What it has weighed so far shows here.</p>}
       <Part n={1} title="Pallets">
-        <PalletTable receipt={receipt} editable={canEdit} onChanged={onChanged} />
+        <PalletTable receipt={receipt} editable={canEdit} productionBins={productionBins} onChanged={onChanged} />
       </Part>
       <Part n={2} title="Empty pallets, dust and voids">
-        {/* Keyed by when it was saved, so a fresh save shows the saved values again. */}
-        {canEdit
-          ? <FinalWeightForm key={receipt.finalWeight?.finalisedAt ?? "new"} receipt={receipt} onSaved={onChanged} />
-          : <SavedFinal receipt={receipt} />}
+        {receipt.finalWeight ? <SavedFinal receipt={receipt} /> : <LoadDayEnds receipt={receipt} />}
       </Part>
-      {!canEdit && (
-        <Part n={3} title="Totals">
-          <TotalsBox t={weighingTotals(receipt.pallets, receipt.finalWeight ?? { emptyPallets: [] })} />
-        </Part>
-      )}
+      <Part n={3} title="Totals">
+        <TotalsBox t={receipt.weighing} mode={receipt.weighing.source === "load" ? "silos" : "net"} />
+      </Part>
     </div>
   );
 }
@@ -50,7 +57,7 @@ function Part({ n, title, children }: { n: number; title: string; children: Reac
 
 const TH = "text-left font-semibold px-3 py-2";
 
-function PalletTable({ receipt, editable, onChanged }: { receipt: RcnReceipt; editable: boolean; onChanged: () => void }) {
+function PalletTable({ receipt, editable, productionBins, onChanged }: { receipt: RcnReceipt; editable: boolean; productionBins: string[]; onChanged: () => void }) {
   const [editingId, setEditingId] = useState<number | null>(null);
   const last = receipt.pallets.at(-1);
 
@@ -58,30 +65,33 @@ function PalletTable({ receipt, editable, onChanged }: { receipt: RcnReceipt; ed
 
   return (
     <div className="rounded-xl border border-warmstone-200 bg-white overflow-x-auto">
-      {/* The tally sheet's Online columns, with its calculated Bags Weight moved last (Nov 2026: what the app works out comes after
-          what a person types): Pallet No, Gross Weight, No of Bags, Bin No, Bags Weight. */}
+      {/* The tally sheet's Online columns: Pallet No, Gross Weight, No of Bags, Bags Weight, Bin No (the production bin). Bags
+          Weight is typed (user, 1 Dec 2026), no longer the sheet's bags × 0.65; a pallet weighed before then keeps that. */}
+      <datalist id={`production-bins-${receipt.id}`}>{productionBins.map((b) => <option key={b} value={b} />)}</datalist>
       <table className="w-full text-[13px]">
         <thead className="bg-warmstone-50 text-[12px] text-warmstone-600">
           <tr>
             <th className={`${TH} w-20`}>Pallet No</th>
             <th className={TH}>Gross Weight (kg)</th>
             <th className={TH}>No of Bags</th>
-            <th className={TH}>Bin No</th>
             <th className={TH}>Bags Weight (kg)</th>
+            <th className={TH}>Production bin</th>
             {editable && <th className="px-3 py-2" />}
           </tr>
         </thead>
         <tbody>
           {receipt.pallets.map((p) =>
             editingId === p.id ? (
-              <PalletRow key={p.id} label={String(p.no)} initial={p} submitLabel="Save" onCancel={() => setEditingId(null)} save={(v) => api.updateRcnPallet(p.id, v)} onSaved={() => { setEditingId(null); onChanged(); }} />
+              <PalletRow key={p.id} label={String(p.no)} binsList={`production-bins-${receipt.id}`} initial={{ ...p, bagsKg: p.bagsKg || String(palletBagsKg(p)) }} submitLabel="Save" onCancel={() => setEditingId(null)} save={(v) => api.updateRcnPallet(p.id, v)} onSaved={() => { setEditingId(null); onChanged(); }} />
             ) : (
               <tr key={p.id} className="border-t border-warmstone-100">
                 <td className="px-3 py-2 text-warmstone-500 tabular-nums">{p.no}</td>
                 <td className="px-3 py-2 tabular-nums">{p.grossKg}</td>
                 <td className="px-3 py-2 tabular-nums">{p.bags}</td>
+                <td className="px-3 py-2 tabular-nums">
+                  {p.bagsKg || <span className="text-warmstone-500" title="Weighed before the bags' weight was typed: the tally sheet's bags × 0.65">{kg2(palletBagsKg(p))}</span>}
+                </td>
                 <td className="px-3 py-2 font-mono">{p.factoryBin}</td>
-                <td className="px-3 py-2 tabular-nums text-warmstone-500">{kg2((Number(p.bags) || 0) * JUTE_BAG_KG)}</td>
                 {editable && (
                   <td className="px-3 py-2 text-right whitespace-nowrap">
                     <button type="button" className="text-brand-700 font-semibold hover:underline mr-3" onClick={() => setEditingId(p.id)}>Edit</button>
@@ -95,8 +105,9 @@ function PalletTable({ receipt, editable, onChanged }: { receipt: RcnReceipt; ed
             <PalletRow
               key={receipt.pallets.length}
               label={String(receipt.pallets.length + 1)}
+              binsList={`production-bins-${receipt.id}`}
               // Most pallets carry 30 bags into the same factory bin as the one before, so both carry over.
-              initial={{ grossKg: "", bags: last?.bags ?? "30", factoryBin: last?.factoryBin ?? "" }}
+              initial={{ grossKg: "", bags: last?.bags ?? "30", bagsKg: "", factoryBin: last?.factoryBin ?? "" }}
               submitLabel="Add"
               autoFocus={receipt.pallets.length > 0}
               save={(v) => api.addRcnPallet(receipt.id, v)}
@@ -109,9 +120,14 @@ function PalletTable({ receipt, editable, onChanged }: { receipt: RcnReceipt; ed
   );
 }
 
-/** One pallet's inputs as a table row; Enter saves, as on the scale you type the next one right away. */
-function PalletRow({ label, initial, submitLabel, autoFocus, save, onSaved, onCancel }: {
+/**
+ * One pallet's inputs as a table row; Enter saves, as on the scale you type the next one right away. Each value is checked as
+ * it is typed (contract palletProblems): amber warns and still saves, red can't be right and holds the row back.
+ */
+function PalletRow({ label, binsList, initial, submitLabel, autoFocus, save, onSaved, onCancel }: {
   label: string;
+  /** The datalist of production bins to offer. */
+  binsList: string;
   initial: RcnPalletInput;
   submitLabel: string;
   autoFocus?: boolean;
@@ -120,15 +136,19 @@ function PalletRow({ label, initial, submitLabel, autoFocus, save, onSaved, onCa
   onCancel?: () => void;
 }) {
   const [v, setV] = useState<RcnPalletInput>(initial);
+  const [tried, setTried] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const formId = `pallet-${label}`;
   const set = (key: keyof RcnPalletInput) => (e: { target: { value: string } }) => setV((p) => ({ ...p, [key]: e.target.value }));
+  const problems = palletProblems(v);
+  // Blank boxes say "enter …" only once Add is pressed; a typed value is judged at once.
+  const shown = (k: keyof RcnPalletInput): FieldProblem | undefined => (tried || (v[k] ?? "").trim() ? problems[k] : undefined);
 
   async function submit(e: FormEvent) {
     e.preventDefault();
-    const problem = palletError(v);
-    if (problem) return setError(problem);
+    setTried(true);
+    if (Object.values(problems).some((p) => p && !p.soft)) return;
     setSaving(true);
     setError(null);
     try {
@@ -140,19 +160,24 @@ function PalletRow({ label, initial, submitLabel, autoFocus, save, onSaved, onCa
     }
   }
 
+  const cell = (k: keyof RcnPalletInput, input: ReactNode) => {
+    const p = shown(k);
+    return <td className="px-3 py-2 align-top">{input}{p && <ProblemText problem={p} />}</td>;
+  };
+
   return (
     <>
       <tr className="border-t border-warmstone-100 bg-brand-50/40">
-        <td className="px-3 py-2 text-warmstone-500 tabular-nums">
+        <td className="px-3 py-2 text-warmstone-500 tabular-nums align-top">
           {label}
           {/* A <form> can't sit inside a table row, so the inputs join it by id. */}
-          <form id={formId} onSubmit={submit} />
+          <form id={formId} onSubmit={submit} noValidate />
         </td>
-        <td className="px-3 py-2"><input form={formId} autoFocus={autoFocus} inputMode="decimal" className={cellInput} value={v.grossKg ?? ""} onChange={set("grossKg")} placeholder="e.g. 2308.9" aria-label="Gross Weight (kg)" /></td>
-        <td className="px-3 py-2"><input form={formId} inputMode="numeric" className={cellInput} value={v.bags ?? ""} onChange={set("bags")} aria-label="No of Bags" /></td>
-        <td className="px-3 py-2"><input form={formId} className={cellInput} value={v.factoryBin ?? ""} onChange={set("factoryBin")} placeholder="e.g. ANA-10" aria-label="Bin No" /></td>
-        <td className="px-3 py-2 tabular-nums text-warmstone-500">{kg2((Number(v.bags) || 0) * JUTE_BAG_KG)}</td>
-        <td className="px-3 py-2 text-right whitespace-nowrap">
+        {cell("grossKg", <input form={formId} autoFocus={autoFocus} inputMode="decimal" className={cellInput} value={v.grossKg ?? ""} onChange={set("grossKg")} placeholder="e.g. 2308.9" aria-label="Gross Weight (kg)" />)}
+        {cell("bags", <input form={formId} inputMode="numeric" className={cellInput} value={v.bags ?? ""} onChange={set("bags")} aria-label="No of Bags" />)}
+        {cell("bagsKg", <input form={formId} inputMode="decimal" className={cellInput} value={v.bagsKg ?? ""} onChange={set("bagsKg")} placeholder="e.g. 19.5" aria-label="Bags Weight (kg)" />)}
+        {cell("factoryBin", <input form={formId} list={binsList} className={cellInput} value={v.factoryBin ?? ""} onChange={set("factoryBin")} placeholder="e.g. ANA-10" aria-label="Production bin" />)}
+        <td className="px-3 py-2 text-right whitespace-nowrap align-top">
           {onCancel && <span className="mr-2"><Button variant="secondary" onClick={onCancel}>Cancel</Button></span>}
           <Button type="submit" form={formId} disabled={saving}>{submitLabel}</Button>
         </td>
@@ -182,119 +207,40 @@ function DeleteButton({ pallet, onChanged }: { pallet: RcnPallet; onChanged: () 
   return <button type="button" disabled={busy} className="text-danger-700 font-semibold hover:underline" onClick={remove}>Remove</button>;
 }
 
-/** A stack's count isn't asked for here (the Online sheet has none); one saved from elsewhere is kept as it was. */
-type Stack = { weightKg: string; count: string };
-
-function FinalWeightForm({ receipt, onSaved }: { receipt: RcnReceipt; onSaved: () => void }) {
-  const saved = receipt.finalWeight;
-  // A saved final weight opens filled in, to be corrected and saved again.
-  const [stacks, setStacks] = useState<Stack[]>(() =>
-    saved?.emptyPallets.length ? saved.emptyPallets.map((s) => ({ weightKg: s.weightKg, count: s.count ?? "" })) : [{ weightKg: "", count: "" }]);
-  const [dustKg, setDust] = useState(saved?.dustKg ?? "");
-  const [voidsKg, setVoids] = useState(saved?.voidsKg ?? "");
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  const values = { emptyPallets: stacks, dustKg, voidsKg };
-  const setWeight = (i: number, value: string) => setStacks((s) => s.map((x, j) => (j === i ? { ...x, weightKg: value } : x)));
-
-  async function submit(e: FormEvent) {
-    e.preventDefault();
-    const problem = finalWeightError(values, receipt.pallets.length);
-    if (problem) return setError(problem);
-    setSaving(true);
-    setError(null);
-    try {
-      await api.saveRcnFinalWeight(receipt.id, values);
-      onSaved();
-    } catch (err) {
-      setError(err instanceof ApiError ? err.message : String(err));
-      setSaving(false);
-    }
-  }
-
-  return (
-    <form onSubmit={submit} className="space-y-4">
-      <div className="rounded-xl border border-warmstone-200 bg-white p-4 space-y-4">
-        <div>
-          <span className="block text-[12px] font-semibold text-warmstone-700 mb-1.5">Pallet Weight (kg), one box per weighing</span>
-          <div className="flex flex-wrap items-center gap-2">
-            {stacks.map((s, i) => (
-              <span key={i} className="inline-flex items-center gap-1">
-                <input inputMode="decimal" className={`${cellInput} w-28`} value={s.weightKg} onChange={(e) => setWeight(i, e.target.value)} placeholder="e.g. 374.3" aria-label={`Pallet weight ${i + 1}`} />
-                {stacks.length > 1 && (
-                  <button type="button" className="text-warmstone-400 hover:text-danger-700" onClick={() => setStacks((x) => x.filter((_, j) => j !== i))} aria-label={`Remove weighing ${i + 1}`}>
-                    <span className="material-symbols-outlined text-[18px]">close</span>
-                  </button>
-                )}
-              </span>
-            ))}
-            <Button variant="secondary" icon="add" onClick={() => setStacks((x) => [...x, { weightKg: "", count: "" }])}>Add</Button>
-          </div>
-        </div>
-        <div className="grid sm:grid-cols-2 gap-4">
-          <Field label="Dust (kg)"><Input numeric value={dustKg} onChange={(e) => setDust(e.target.value)} placeholder="e.g. 925.7" /></Field>
-          <Field label="Voids (kg)"><Input numeric value={voidsKg} onChange={(e) => setVoids(e.target.value)} placeholder="e.g. 0.5" /></Field>
-        </div>
-        {error && <p role="alert" className="text-[12px] text-danger-700">{error}</p>}
-        <div className="flex items-center justify-end gap-3">
-          {saved && <span className="text-[12px] text-warmstone-500">Saved {formatDateTime(saved.finalisedAt)}{saved.finalisedBy ? ` by ${saved.finalisedBy}` : ""}</span>}
-          <Button type="submit" icon="check" disabled={saving}>{saved ? "Save changes" : "Save"}</Button>
-        </div>
-      </div>
-
-      <div>
-        <h4 className="flex items-center gap-2 text-[13px] font-bold text-warmstone-900 mb-3">
-          <span className="w-6 h-6 rounded-full bg-brand-50 border border-brand-200 text-brand-800 text-[11px] font-bold flex items-center justify-center">3</span>
-          Totals
-        </h4>
-        <TotalsBox t={weighingTotals(receipt.pallets, values)} />
-      </div>
-    </form>
-  );
-}
-
 function SavedFinal({ receipt }: { receipt: RcnReceipt }) {
   const fw = receipt.finalWeight;
   if (!fw) return <p className="text-[13px] text-warmstone-500">Not saved yet.</p>;
   return (
     <p className="text-[13px] text-warmstone-800">
       Pallet weight {fw.emptyPallets.map((s) => s.weightKg).join(" + ")} kg · dust {fw.dustKg || "-"} kg · voids {fw.voidsKg || "-"} kg
-      <span className="text-warmstone-500"> · saved {formatDateTime(fw.finalisedAt)}{fw.finalisedBy ? ` by ${fw.finalisedBy}` : ""}</span>
+      <span className="text-warmstone-500"> · this load's own, saved {formatDateTime(fw.finalisedAt)}{fw.finalisedBy ? ` by ${fw.finalisedBy}` : ""}</span>
     </p>
   );
 }
 
 /**
- * The tally sheet's totals, laid out as the sum itself (start with gross, take things off, land on a result)
- * so whoever reads it can follow the arithmetic without knowing the sheet's formulas.
+ * Where the load's empty pallets, dust and voids stand: one line per production bin its pallets went into, saved or still to
+ * enter at day end, on the run's page. The load's net leaves its warehouse bin once all of them are saved.
  */
-function TotalsBox({ t }: { t: WeighingTotals }) {
-  const plural = (n: number, word: string) => `${n.toLocaleString("en-US")} ${word}${n === 1 ? "" : "s"}`;
-  const lines: { sign: "" | "−" | "="; label: string; hint?: string; kg: number }[] = [
-    { sign: "", label: "Gross weight", hint: `everything on the scale · ${plural(t.pallets, "pallet")}`, kg: t.grossKg },
-    { sign: "−", label: "Empty pallets", kg: t.palletKg },
-    { sign: "−", label: "Jute bags", hint: `${plural(t.bags, "bag")} × ${JUTE_BAG_KG} kg`, kg: t.bagsKg },
-    { sign: "=", label: "Net weight received", kg: t.netKg },
-    { sign: "−", label: "Dust", kg: t.dustKg },
-    { sign: "−", label: "Voids", kg: t.voidsKg },
-    { sign: "=", label: "Net weight to silos", kg: t.toSilosKg },
-  ];
+function LoadDayEnds({ receipt }: { receipt: RcnReceipt }) {
+  const bins = [...new Set(receipt.pallets.map((p) => p.factoryBin.trim().toUpperCase()))];
+  if (bins.length === 0) return <p className="text-[13px] text-warmstone-500">Weigh a pallet first.</p>;
+  const waiting = new Set(receipt.weighing.waitingFor.map((w) => w.factoryBin));
+  const runHref = `/production/runs/${encodeURIComponent(receipt.batchCode)}?stage=intake`;
   return (
-    <div className="w-full max-w-xl rounded-xl border border-warmstone-200 overflow-hidden text-[13px]">
-      {lines.map(({ sign, label, hint, kg }) => {
-        const result = sign === "=";
-        return (
-          <div key={label} className={`flex items-baseline gap-3 px-3 py-2 ${result ? "border-t-2 border-warmstone-300 bg-warmstone-50 font-bold text-warmstone-900" : "border-t border-warmstone-100 first:border-t-0 text-warmstone-800"}`}>
-            <span className="w-3 text-center text-warmstone-500">{sign}</span>
-            <span className="flex-1">
-              {label}
-              {hint && <span className="ml-2 text-[12px] font-normal text-warmstone-500">{hint}</span>}
-            </span>
-            <span className="tabular-nums">{kg2(kg)} kg</span>
-          </div>
-        );
-      })}
+    <div className="space-y-2">
+      <p className="text-[12px] text-warmstone-500">
+        Weighed together at day end for each production bin, then shared between that day's loads by their gross weight. Entered under
+        Production bins on the <Link to={runHref} className="font-semibold text-brand-700 hover:text-brand-800">run's page</Link>.
+      </p>
+      <ul className="space-y-1">
+        {bins.map((b) => (
+          <li key={b} className="flex items-center gap-2 text-[13px] text-warmstone-800">
+            <span className="font-mono font-semibold">{b}</span> · {formatDate(receipt.date)}
+            <Pill tone={waiting.has(b) ? "decision" : "entry"} label={waiting.has(b) ? "Day-end weights to enter" : "Saved"} />
+          </li>
+        ))}
+      </ul>
     </div>
   );
 }

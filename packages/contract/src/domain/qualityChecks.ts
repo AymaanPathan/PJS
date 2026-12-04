@@ -161,6 +161,8 @@ export type QualityCheckPlace = { kind: "receipt"; receiptId: string } | { kind:
 export type QualityCheckLink =
   | { kind: "receipt"; receiptId: string; stageId: string }
   | { kind: "run"; runCode: string; stage: string; loadId?: string }
+  // A production load's quality check, asked for by the Warehouse Incharge (30 Nov 2026): filled on the Quality checks page.
+  | { kind: "load"; runCode: string; loadId: string }
   // requestId: a live request from the Incharge's open drying form (domain/qualityRequests.ts): the readings answer it.
   | { kind: "form"; submissionKind: QualitySubmissionKind; targetId: string; place?: QualityCheckPlace; requestId?: number };
 

@@ -7,12 +7,10 @@ import { FilterBar } from "../ui/FilterBar";
 import { Modal } from "../ui/Modal";
 import { useTableSearch } from "../ui/useTableSearch";
 import { PRODUCTION_PAGE_SIZE, dateCol, kgCol, numCol, statusCol, textCol } from "./columns";
-import { RcnReceiptStatusPill } from "./batchUi";
+import { RcnQualityPill, RcnReceiptStatusPill } from "./batchUi";
 import { RcnReceiptForm } from "./RcnReceiptForm";
-import { api, ApiError } from "../../repository/api";
 import { LOAD_STEPS, loadDone, stepsDone, type LoadPermissions } from "./loadSteps";
-import { RCN_RECEIPT_STATUS_LABELS, type RcnReceiptStatus } from "@anagroci/contract/domain/rcnReceipt";
-import { weighingTotals } from "@anagroci/contract/domain/rcnWeighing";
+import { RCN_QUALITY_STATUS_LABELS, RCN_RECEIPT_STATUS_LABELS, type RcnQualityStatus, type RcnReceiptStatus } from "@anagroci/contract/domain/rcnReceipt";
 import type { BatchDetail } from "@anagroci/contract/types/productionBatch";
 import type { RcnReceipt } from "@anagroci/contract/types/rcnReceipt";
 
@@ -21,35 +19,36 @@ export type StepPermissions = LoadPermissions;
 /** Where a load's own page is. */
 export const loadHref = (r: RcnReceipt) => `/production/runs/${encodeURIComponent(r.batchCode)}/loads/${encodeURIComponent(r.id)}`;
 
-/** The latest approved moisture check, as "8.3 % · OK"; a check still waiting says so. */
+/** The latest approved check's moisture, "8.3 %"; null without one. */
 function moistureWord(r: RcnReceipt): string | null {
-  if (r.moistureChecks.some((c) => c.status === "submitted")) return "Waiting for approval";
   const c = r.moistureChecks.filter((x) => x.status === "approved").at(-1);
-  return c ? `${c.moisture} % · ${c.decision === "ok" ? "OK" : "Hold"}` : null;
+  return c ? `${c.moisture} %` : null;
 }
 
 /**
- * One row per load, as the client's "1. RCN Receipts" register reads (date, BTM, source bin, factory bin, gross, net),
- * plus where the load stands. The kg are worked out from its pallets with the server's own function; a net only once
- * the final weight is saved, since before it there is no tare yet.
+ * One row per load, as the client's "1. RCN Receipts" register reads (date, BTM, source bin, production bin, gross, net),
+ * plus where each team's step stands: its quality (warehouse and QFS) and its kg (production), side by side, since neither
+ * waits for the other (30 Nov 2026). The kg are the server's (receipt.weighing); a net only once the empty pallets are
+ * known (its production bins' day-end weights), since before then there is no tare yet.
  */
 function loadColumns(): Column<RcnReceipt>[] {
-  const totals = (r: RcnReceipt) => weighingTotals(r.pallets, r.finalWeight ?? { emptyPallets: [] });
   return [
     textCol("RCN receipt", (r) => r.id, { mono: true, strong: true }),
     dateCol("Date", (r) => r.date),
     textCol("Crop year", (r) => r.cropYear),
     textCol("BTM No", (r) => r.btmNo),
     textCol("Source bin", (r) => r.binCode, { mono: true }),
-    textCol("Factory bin", (r) => [...new Set(r.pallets.map((p) => p.factoryBin))].join(", "), { mono: true }),
+    // Each team's step, side by side and early in the row, so neither is behind the table's scroll.
+    statusCol("Quality", (r) => RCN_QUALITY_STATUS_LABELS[r.quality], (r) => <RcnQualityPill quality={r.quality} />),
+    statusCol("Weighing", (r) => RCN_RECEIPT_STATUS_LABELS[r.status], (r) => <RcnReceiptStatusPill status={r.status} />),
+    textCol("Production bin", (r) => [...new Set(r.pallets.map((p) => p.factoryBin))].join(", "), { mono: true }),
     numCol("Pallets", (r) => r.pallets.length),
-    numCol("Bags", (r) => totals(r).bags),
-    kgCol("Gross", (r) => (r.pallets.length ? totals(r).grossKg : null)),
-    kgCol("Net", (r) => (r.finalWeight ? totals(r).netKg : null)),
-    kgCol("To silos", (r) => (r.finalWeight ? totals(r).toSilosKg : null), { strong: true }),
+    numCol("Bags", (r) => r.weighing.bags),
+    kgCol("Gross", (r) => (r.pallets.length ? r.weighing.grossKg : null)),
+    // The net once the empty pallets are known (its production bins' day-end weights); before then it would include their wood.
+    kgCol("Net", (r) => (r.weighing.closed ? r.weighing.netKg : null), { strong: true }),
     textCol("Moisture", moistureWord),
     { ...numCol("Steps", stepsDone), render: (r) => `${stepsDone(r)} of ${LOAD_STEPS.length}` },
-    statusCol("Status", (r) => RCN_RECEIPT_STATUS_LABELS[r.status], (r) => <RcnReceiptStatusPill status={r.status} />),
   ];
 }
 
@@ -61,30 +60,15 @@ export function IntakeStage({ run, receipts, can, onChanged }: { run: BatchDetai
   const [adding, setAdding] = useState(false);
   const navigate = useNavigate();
   const left = receipts.filter((r) => !loadDone(r)).length;
-  // A month's run is dozens of loads: the Production Incharge accepts the ones the warehouse finished together.
-  const ready = receipts.filter((r) => r.status === "waiting_for_acceptance");
-  const [accepting, setAccepting] = useState(false);
-  const [acceptError, setAcceptError] = useState<string | null>(null);
-
-  async function acceptReady() {
-    setAccepting(true);
-    setAcceptError(null);
-    try {
-      for (const r of ready) await api.acceptRcnReceipt(r.id);
-    } catch (err) {
-      setAcceptError(err instanceof ApiError ? err.message : String(err));
-    } finally {
-      setAccepting(false);
-      onChanged();
-    }
-  }
-
   // Search and a status filter above the table, as every list in the app has; the columns filter and page on their own.
   const search = useTableSearch(receipts, (r) => [r.id, r.btmNo, r.binCode, ...r.pallets.map((p) => p.factoryBin)]);
   const [status, setStatus] = useState<"" | "unfinished" | RcnReceiptStatus>("");
+  const [quality, setQuality] = useState<"" | RcnQualityStatus>("");
   const statuses = [...new Set(receipts.map((r) => r.status))];
+  const qualities = [...new Set(receipts.map((r) => r.quality))];
   const shown = search.filtered
     .filter((r) => !status || (status === "unfinished" ? !loadDone(r) : r.status === status))
+    .filter((r) => !quality || r.quality === quality)
     .sort((a, b) => (a.date === b.date ? b.id.localeCompare(a.id) : b.date.localeCompare(a.date)));
 
   return (
@@ -97,27 +81,23 @@ export function IntakeStage({ run, receipts, can, onChanged }: { run: BatchDetai
             {receipts.length > 0 && ` ${left ? `${left} still to finish.` : "All loads are finished."}`}
           </p>
         </div>
-        <div className="flex items-center gap-2">
-          {can.canAccept && ready.length > 0 && (
-            <Button icon="task_alt" variant={can.canReceive ? "secondary" : "primary"} disabled={accepting} onClick={() => void acceptReady()}>
-              {accepting ? "Accepting…" : `Accept ${ready.length} weighed load${ready.length === 1 ? "" : "s"}`}
-            </Button>
-          )}
-          {can.canReceive && <Button icon="add" onClick={() => setAdding(true)}>Record a load</Button>}
-        </div>
+        {can.canReceive && <Button icon="add" onClick={() => setAdding(true)}>Record a load</Button>}
       </div>
-      {acceptError && <p role="alert" className="text-[12px] text-danger-700">{acceptError}</p>}
 
       {receipts.length === 0 ? (
-        <EmptyState title="No load recorded yet" hint={can.canReceive ? "Click Record a load when the first load comes in from a bin, or upload the tally sheet." : "The warehouse records each load it sends; it shows here to be accepted."} />
+        <EmptyState title="No load recorded yet" hint={can.canReceive ? "Click Record a load when the first load comes in from a bin." : "The warehouse records each load it sends; it shows here to be weighed."} />
       ) : (
         <>
           <FilterBar>
             <input placeholder="Search RCN receipt, BTM or bin…" value={search.q} onChange={(e) => search.setQ(e.target.value)} className="w-full sm:w-72" />
-            <select value={status} onChange={(e) => setStatus(e.target.value as typeof status)} aria-label="Status">
+            <select value={status} onChange={(e) => setStatus(e.target.value as typeof status)} aria-label="Weighing">
               <option value="">All loads</option>
               <option value="unfinished">Not finished</option>
               {statuses.map((st) => <option key={st} value={st}>{RCN_RECEIPT_STATUS_LABELS[st]}</option>)}
+            </select>
+            <select value={quality} onChange={(e) => setQuality(e.target.value as typeof quality)} aria-label="Quality">
+              <option value="">Any quality</option>
+              {qualities.map((q) => <option key={q} value={q}>Quality: {RCN_QUALITY_STATUS_LABELS[q]}</option>)}
             </select>
             <span className="text-[12px] text-warmstone-500">{shown.length} of {receipts.length}</span>
           </FilterBar>
@@ -128,7 +108,7 @@ export function IntakeStage({ run, receipts, can, onChanged }: { run: BatchDetai
             rowHref={loadHref}
             pageSize={PRODUCTION_PAGE_SIZE}
             emptyTitle="No load matches"
-            emptyHint="Clear the search or the status filter."
+            emptyHint="Clear the search or the filters."
           />
         </>
       )}

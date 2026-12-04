@@ -14,7 +14,7 @@ import {
   commitProductionWorkbook, downloadProductionWorkbook, previewProductionWorkbook,
 } from "../src/services/productionWorkbook.js";
 import { batchCalibration } from "../src/services/production/calibration.js";
-import { acceptRcnReceipt, listRcnReceipts } from "../src/services/production/rcnReceipts.js";
+import { listRcnReceipts } from "../src/services/production/rcnReceipts.js";
 import { startRun } from "../src/services/production/startRun.js";
 import { TABS, tabHeader } from "../src/domain/productionWorkbook/tabs.js";
 
@@ -34,6 +34,8 @@ async function cleanup() {
   await prisma.rcnEmptyPalletStack.deleteMany({ where: { rcnReceipt: { batch: { warehouse: SITE } } } });
   await prisma.rcnMoistureCheck.deleteMany({ where: { rcnReceipt: { batch: { warehouse: SITE } } } });
   await prisma.rcnReceipt.deleteMany({ where: { batch: { warehouse: SITE } } });
+  await prisma.dayEndWeight.deleteMany({ where: { batch: { warehouse: SITE } } });
+  await prisma.productionBinTakeOut.deleteMany({ where: { batch: { warehouse: SITE } } });
   await prisma.productionBatch.deleteMany({ where: { warehouse: SITE } });
   await prisma.receipt.deleteMany({ where: { warehouse: SITE } });
   await prisma.bin.deleteMany({ where: { code: { startsWith: "PWB-" } } });
@@ -188,14 +190,13 @@ describe("one file, the whole of Intake", () => {
     expect(await prisma.rcnReceipt.count({ where: { batch: { warehouse: SITE } } })).toBe(0);
   });
 
-  it("applies it with no approval left waiting: the load finds its run by its bin, is weighed, its checks approved and the load accepted", async () => {
+  it("applies it with no approval left waiting: the load finds its run by its bin, is weighed, its checks approved and the load in the silos", async () => {
     const p = await preview(await file());
     const done = await commitProductionWorkbook(pi, p.token);
     expect(done.totalCreated).toBe(4);
     const [load] = await listRcnReceipts(SITE);
-    // An upload needs no approval (18 Nov 2026): the Production Incharge's file finishes the load and accepts it.
+    // An upload needs no approval (18 Nov 2026): the Production Incharge's file finishes the load, and its final weight puts it in the silos.
     expect(load).toMatchObject({ batchCode: expect.stringMatching(/^PR-PWB-2026-\d{3}$/), date: "2026-07-20", btmNo: "109", binCode: "PWB-03B", status: "calibrated" });
-    expect(load!.acceptance).not.toBeNull();
     expect(load!.moistureChecks.map((c) => [c.decision, c.status])).toEqual([["hold", "approved"], ["ok", "approved"]]);
     expect(load!.pallets.map((p) => [p.grossKg, p.factoryBin])).toEqual([["2335", "ANA-03B"], ["2445.4", "ANA-03B"]]);
     expect(load!.finalWeight).toMatchObject({ emptyPallets: [{ weightKg: "120" }, { weightKg: "80" }], dustKg: "2.5", voidsKg: "" });
@@ -312,9 +313,11 @@ describe("what the file can't do — the screens' own refusals, row by row", () 
     expect(byName(p, "RCN Receipts summary").warnings).toEqual([]);
   });
 
-  it("a load the upload accepted takes no more checks from the Production Incharge's file, as on screen: only Admin corrects it", async () => {
+  // 30 Nov 2026 (user): a load's quality never waits on its weighing or its acceptance, either way round, so a check of a
+  // load already accepted still comes in, from the file as on screen. Its weighing stays closed.
+  it("a load the upload accepted still takes a quality check from the Production Incharge's file, as on screen", async () => {
     const p = await preview(await xlsx({ "Moisture Checks": [CHECKS, [null, null, "109", 9.5, 180, null, null, null, null, "OK"]] }));
-    expect(byName(p, "Moisture Checks").errors.map((e) => e.message)).toEqual([expect.stringMatching(/Production has accepted RR-PWB-2026-0001/)]);
+    expect(byName(p, "Moisture Checks").errors).toEqual([]);
   });
 
   it("the register's Crop Year fills the gap on a load the tally sheet made, and a crop year must be a year", async () => {
@@ -346,16 +349,11 @@ describe("Calibration in the same file", () => {
     "Silo Moves": [MOVES, [null, "2026-07-23", "A", "AB", 400]],
   });
 
-  // Calibration is after the acceptance: every load the file made was accepted by its upload; any other is accepted here.
-  beforeAll(async () => {
-    for (const r of await listRcnReceipts(SITE)) if (r.status === "waiting_for_acceptance") await acceptRcnReceipt(SITE, pi, r.id);
-  });
-
   it("previews checks and moves leaning on each other, ignores the old kg-per-silo tab with a reason, and writes nothing", async () => {
     const p = await previewAs(pi, await file());
     expect(p.errorCount).toBe(0);
     expect(p.sheets.map((s) => [s.name, s.created])).toEqual([["4. Wholes Manual Calibration", 2], ["5. Silo Moves", 1]]);
-    expect(p.notices).toContain('Sheet "Calibration Runs" — ignored: kg per silo are no longer recorded. A load goes into the silos, as net − dust − voids, when production accepts it.');
+    expect(p.notices).toContain('Sheet "Calibration Runs" — ignored: kg per silo are no longer recorded. A load goes into the silos, as net − dust − voids, when its final weight is saved.');
     expect(await prisma.sizingCheck.count({ where: { batch: { warehouse: SITE } } })).toBe(0);
   });
 
@@ -364,8 +362,8 @@ describe("Calibration in the same file", () => {
     const load = (await listRcnReceipts(SITE)).find((r) => r.btmNo === "109")!;
     expect(load.status).toBe("calibrated");
     const cal = (await batchCalibration(SITE, "PWB-ANA-03B"))!;
-    // Every load at the site production accepted is in the silos, BTM 109's 4,538.9 kg among them.
-    const all = (await listRcnReceipts(SITE)).filter((r) => r.acceptance);
+    // Every load at the site whose final weight is saved is in the silos, BTM 109's 4,538.9 kg among them.
+    const all = (await listRcnReceipts(SITE)).filter((r) => r.finalWeight);
     expect(all.map((r) => r.btmNo)).toContain("109");
     expect(cal.silos.cookedKg).toBe(0);
     expect(cal.silos.stockKg).toBe(cal.silos.inKg);

@@ -14,10 +14,14 @@ import { blankToNull } from "./rcnReceipts.js";
 type Tx = Prisma.TransactionClient;
 const name = { select: { displayName: true } };
 
-/** A load's dust and voids are the factory's from production's acceptance, when the rest of it goes into the silos. */
+/**
+ * Dust and voids are the factory's: a production bin's day-end dust and voids (1 Dec 2026), and a load's own, once its own
+ * final weight is saved (before then, or from the tally sheet).
+ */
 export async function storeBalances(tx: Tx | typeof prisma, site: string): Promise<StoreBalance[]> {
-  const [loads, entries, days, trucks, boiler] = await Promise.all([
-    tx.rcnReceipt.findMany({ where: { batch: { warehouse: site }, acceptedAt: { not: null } }, select: { dustKg: true, voidsKg: true } }),
+  const [loads, dayEnds, entries, days, trucks, boiler] = await Promise.all([
+    tx.rcnReceipt.findMany({ where: { batch: { warehouse: site }, finalisedAt: { not: null } }, select: { dustKg: true, voidsKg: true } }),
+    tx.dayEndWeight.findMany({ where: { batch: { warehouse: site } }, select: { dustKg: true, voidsKg: true } }),
     tx.lotEntry.findMany({ where: { kind: "waste_water", lot: { batch: { warehouse: site } } }, select: { values: true } }),
     tx.shellingDay.findMany({ where: { lot: { batch: { warehouse: site } } }, select: { inputKg: true, wholesKg: true, piecesKg: true, rejectionKg: true, oilKg: true, blackRejectionKg: true } }),
     tx.truckMovement.findMany({ where: { warehouse: site, gatePassNo: { not: null } }, select: { stream: true, tareKg: true, grossKg: true } }),
@@ -25,7 +29,7 @@ export async function storeBalances(tx: Tx | typeof prisma, site: string): Promi
   ]);
   const figures = days.map((d) => shellingFigures({ inputKg: d.inputKg, wholesKg: d.wholesKg ?? "", piecesKg: d.piecesKg ?? "", rejectionKg: d.rejectionKg ?? "", oilKg: d.oilKg ?? "", blackRejectionKg: d.blackRejectionKg ?? "" }));
   const produced: Record<Stream, number> = {
-    dust_voids: loads.reduce((n, l) => n + (Number(l.dustKg) || 0) + (Number(l.voidsKg) || 0), 0),
+    dust_voids: [...loads, ...dayEnds].reduce((n, l) => n + (Number(l.dustKg) || 0) + (Number(l.voidsKg) || 0), 0),
     waste_water: entries.reduce((n, e) => n + (Number((e.values as { kg?: string }).kg) || 0), 0),
     shell: figures.reduce((n, f) => n + f.shellKg, 0),
     shell_dust: figures.reduce((n, f) => n + f.shellDustKg, 0),

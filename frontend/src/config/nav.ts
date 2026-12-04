@@ -1,4 +1,4 @@
-import { CENTRAL_ONLY_ROLES, QUALITY_CHECK_VIEWERS, canAccessProduction, type Role } from "../data/roles";
+import { CENTRAL_ONLY_ROLES, QUALITY_CHECK_VIEWERS, canAccessProduction, canReadProductionLogs, type Role } from "../data/roles";
 import type { UserView } from "../types/user";
 
 /** Everyone with an Approvals queue: procurement's reviewers, and the Production Incharge (state/PendingApprovals.tsx). */
@@ -95,6 +95,8 @@ export const NAV: NavSection[] = [
       // The QFS Officer opens a run to do its loads' moisture checks (Phase 1, step 2). Factory (Central) users only:
       // a Unit warehouse's Incharge or QFS Officer has no production to see.
       { label: "Production runs", to: "/production/runs", icon: "precision_manufacturing", allow: (me) => canAccessProduction(me.role, me.warehouseType) },
+      // Who changed what in production (1 Dec 2026), as the warehouse's Logs: the Admin and the Production Incharge only.
+      { label: "Logs", to: "/production/logs", icon: "history", allow: (me) => canAccessProduction(me.role, me.warehouseType) && canReadProductionLogs(me.role) },
     ],
   },
   {
@@ -111,7 +113,7 @@ export const NAV: NavSection[] = [
     // suppliers; a Branch Manager sees their own suppliers and can request new ones.
     label: "Approvals",
     items: [
-      // Each step goes up to the role above it: the Production Incharge gets the loads to accept and the factory's checks.
+      // Each step goes up to the role above it: the Production Incharge gets the factory's checks.
       { label: "Approvals", to: "/approvals", icon: "approval", count: "pendingApprovals", roles: APPROVERS },
       { label: "Supplier assignment", to: "/supplier-assignment", icon: "assignment_ind", roles: ["admin", "warehouse_incharge"] },
       { label: "My suppliers", to: "/my-suppliers", icon: "groups", roles: ["branch_manager"] },

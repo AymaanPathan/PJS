@@ -1,41 +1,36 @@
 /**
- * Production Phase 1, steps 3–4: weigh a load pallet by pallet, then save its final weight (the client's
- * "RCN Receipts Tally Sheet"). No approval: whoever weighs saves directly.
+ * Production Phase 1, step 3: weigh a load pallet by pallet (the client's "RCN Receipts Tally Sheet"). Production weighs
+ * (user, 30 Nov 2026; routes/rcnReceipts.ts keeps it to Admin and the Production Incharge). No approval: whoever weighs saves.
  *
- * Any order (team decision, Nov 2026): pallets and the final weight can be recorded whatever the moisture check says,
- * and both stay correctable — the final weight is saved again to change it — until production accepts the load
- * (assertNotAccepted): its net has then left the warehouse bin and net − dust − voids is in the silos. The one rule kept
- * protects the numbers: a change may not leave the silos holding less than was already cooked out of them.
+ * The empty pallets, dust and voids are no longer a load's: they are each production bin's day-end weights
+ * (productionBins.ts, 1 Dec 2026), and saving those is what moves a load's net out of its warehouse bin. A pallet stays
+ * correctable after that, and the stocks follow, so every change here is checked against them (assertStocksAfter).
+ *
+ * A load's own final weight is still saved by the production workbook upload: the client's tally sheet records the empty
+ * pallets, dust and voids on each BTM's rows (saveFinalWeightIn). Such a load goes straight into the silos, as before.
  */
 import type { Prisma } from "@prisma/client";
-import { finalWeightError, palletError } from "@anagroci/contract/domain/rcnWeighing";
+import { finalWeightError, palletBagsKg, palletError } from "@anagroci/contract/domain/rcnWeighing";
 import type { RcnFinalWeightInput, RcnPalletInput, RcnReceipt } from "@anagroci/contract/types/rcnReceipt";
 import { prisma } from "../../db.js";
 import { ValidationError } from "../../domain/validation.js";
-import { assertSilosCoverCooked } from "./calibration.js";
-import { assertNotAccepted, blankToNull, receiptAt, toView, type Actor } from "./rcnReceipts.js";
+import { blankToNull, loadView, receiptAt, type Actor } from "./rcnReceipts.js";
+import { assertStocksAfter, stockSnapshot } from "./productionBins.js";
 
-/** The receipt to weigh: any load at the site, at any step, until production accepts it. */
-async function weighableReceipt(tx: Prisma.TransactionClient, site: string, id: string, actor: Actor) {
-  const receipt = await receiptAt(tx, site, id);
-  assertNotAccepted(receipt, actor);
-  return receipt;
-}
+/** fromUpload: a production workbook recording loads that already happened, not held back by the source bin's stock. */
+type WeighOpts = { fromUpload?: boolean };
 
 /**
- * After a change to a load's weighing: refuse it (rolling the transaction back) when its run's silos would now hold less
- * than the run already cooked out of them — Cooking would have used nuts the loads never brought.
+ * A pallet as it is stored, once its values can be right. The bags' weight is typed on screen (1 Dec 2026). An uploaded tally
+ * row may leave it blank, as the client's own sheets do (it is their =J*0.65): it is stored blank and counts that formula
+ * (contract palletBagsKg), never written in as if someone had typed it.
  */
-async function stillCoversCooked(tx: Prisma.TransactionClient, site: string, id: string) {
-  const receipt = await receiptAt(tx, site, id);
-  await assertSilosCoverCooked(tx, site, receipt.batchCode, `This change to ${id}`);
-  return receipt;
-}
-
-function palletData(input: RcnPalletInput) {
-  const problem = palletError(input);
+function palletData(input: RcnPalletInput, opts: WeighOpts = {}) {
+  const blankBags = (input.bagsKg ?? "").trim() === "";
+  const checked = opts.fromUpload && blankBags ? { ...input, bagsKg: String(palletBagsKg({ bags: input.bags ?? "" })) } : input;
+  const problem = palletError(checked);
   if (problem) throw new ValidationError(problem);
-  return { grossKg: input.grossKg!.trim(), bags: input.bags!.trim(), factoryBin: input.factoryBin!.trim().toUpperCase() };
+  return { grossKg: input.grossKg!.trim(), bags: input.bags!.trim(), bagsKg: blankBags ? null : input.bagsKg!.trim(), factoryBin: input.factoryBin!.trim().toUpperCase() };
 }
 
 async function palletAt(tx: Prisma.TransactionClient, site: string, palletId: number) {
@@ -45,60 +40,68 @@ async function palletAt(tx: Prisma.TransactionClient, site: string, palletId: nu
 }
 
 export async function addPallet(site: string, actor: Actor, receiptId: string, input: RcnPalletInput): Promise<RcnReceipt> {
-  return toView(await prisma.$transaction((tx) => addPalletIn(tx, site, actor, receiptId, input)));
+  return loadView(await prisma.$transaction((tx) => addPalletIn(tx, site, actor, receiptId, input)));
 }
 
 /** addPallet's rules inside the caller's transaction (the production workbook upload shares one). */
 export async function addPalletIn(tx: Prisma.TransactionClient, site: string, actor: Actor, receiptId: string, input: RcnPalletInput) {
   const data = palletData(input);
-  const receipt = await weighableReceipt(tx, site, receiptId, actor);
+  const receipt = await receiptAt(tx, site, receiptId);
+  const before = await stockSnapshot(tx, receipt.batchCode);
   await tx.rcnPallet.create({ data: { ...data, rcnReceiptId: receipt.id, weighedById: actor.id } });
-  return stillCoversCooked(tx, site, receipt.id);
+  await assertStocksAfter(tx, site, before, `This pallet on ${receipt.id}`);
+  return receiptAt(tx, site, receipt.id);
 }
 
 /**
  * addPalletIn's rules for a whole tally sheet's worth of one load at once (the production workbook's RCN Tally Sheet):
  * the same checks per pallet, one write, one silo check — a load is 60–110 pallets in the client's file.
  */
-export async function addPalletsIn(tx: Prisma.TransactionClient, site: string, actor: Actor, receiptId: string, inputs: RcnPalletInput[]) {
-  const data = inputs.map(palletData);
-  const receipt = await weighableReceipt(tx, site, receiptId, actor);
+export async function addPalletsIn(tx: Prisma.TransactionClient, site: string, actor: Actor, receiptId: string, inputs: RcnPalletInput[], opts: WeighOpts = {}) {
+  const data = inputs.map((input) => palletData(input, opts));
+  const receipt = await receiptAt(tx, site, receiptId);
+  const before = await stockSnapshot(tx, receipt.batchCode);
   await tx.rcnPallet.createMany({ data: data.map((d) => ({ ...d, rcnReceiptId: receipt.id, weighedById: actor.id })) });
-  return stillCoversCooked(tx, site, receipt.id);
+  await assertStocksAfter(tx, site, before, `These pallets on ${receipt.id}`, opts);
+  return receiptAt(tx, site, receipt.id);
 }
 
 /** A typo on the scale is corrected in place; the pallet keeps its number. */
 export async function updatePallet(site: string, actor: Actor, palletId: number, input: RcnPalletInput): Promise<RcnReceipt> {
-  return toView(await prisma.$transaction((tx) => updatePalletIn(tx, site, actor, palletId, input)));
+  return loadView(await prisma.$transaction((tx) => updatePalletIn(tx, site, actor, palletId, input)));
 }
 
-export async function updatePalletIn(tx: Prisma.TransactionClient, site: string, actor: Actor, palletId: number, input: RcnPalletInput) {
+export async function updatePalletIn(tx: Prisma.TransactionClient, site: string, _actor: Actor, palletId: number, input: RcnPalletInput) {
   const data = palletData(input);
   const pallet = await palletAt(tx, site, palletId);
-  await weighableReceipt(tx, site, pallet.rcnReceiptId, actor);
+  const receipt = await receiptAt(tx, site, pallet.rcnReceiptId);
+  const before = await stockSnapshot(tx, receipt.batchCode);
   await tx.rcnPallet.update({ where: { id: pallet.id }, data });
-  return stillCoversCooked(tx, site, pallet.rcnReceiptId);
+  await assertStocksAfter(tx, site, before, `This change to ${receipt.id}`);
+  return receiptAt(tx, site, receipt.id);
 }
 
-export async function deletePallet(site: string, actor: Actor, palletId: number): Promise<RcnReceipt> {
+export async function deletePallet(site: string, _actor: Actor, palletId: number): Promise<RcnReceipt> {
   const row = await prisma.$transaction(async (tx) => {
     const pallet = await palletAt(tx, site, palletId);
-    await weighableReceipt(tx, site, pallet.rcnReceiptId, actor);
+    const receipt = await receiptAt(tx, site, pallet.rcnReceiptId);
+    const before = await stockSnapshot(tx, receipt.batchCode);
     await tx.rcnPallet.delete({ where: { id: pallet.id } });
-    return stillCoversCooked(tx, site, pallet.rcnReceiptId);
+    await assertStocksAfter(tx, site, before, `Removing this pallet from ${receipt.id}`);
+    return receiptAt(tx, site, receipt.id);
   });
-  return toView(row);
+  return loadView(row);
 }
 
-/** Step 4: the empty pallets' weighings, dust and voids. Saved again, it replaces what was saved before. */
-export async function saveFinalWeight(site: string, actor: Actor, receiptId: string, input: RcnFinalWeightInput): Promise<RcnReceipt> {
-  return toView(await prisma.$transaction((tx) => saveFinalWeightIn(tx, site, actor, receiptId, input)));
-}
-
-/** saveFinalWeight's rules inside the caller's transaction (the production workbook upload shares one). */
-export async function saveFinalWeightIn(tx: Prisma.TransactionClient, site: string, actor: Actor, receiptId: string, input: RcnFinalWeightInput) {
-  const receipt = await weighableReceipt(tx, site, receiptId, actor);
-  const problem = finalWeightError(input, receipt.pallets.length);
+/**
+ * A load's own empty pallets, dust and voids, as the client's tally sheet records them on its BTM's rows (the production
+ * workbook upload, inside its transaction). Saved, the load's net leaves its source bin and net − dust − voids is in the
+ * silos; saved again, it replaces what was there. On screen these are the production bins' day-end weights instead.
+ */
+export async function saveFinalWeightIn(tx: Prisma.TransactionClient, site: string, actor: Actor, receiptId: string, input: RcnFinalWeightInput, opts: WeighOpts = {}) {
+  const receipt = await receiptAt(tx, site, receiptId);
+  const before = await stockSnapshot(tx, receipt.batchCode);
+  const problem = finalWeightError(input, receipt.pallets);
   if (problem) throw new ValidationError(problem);
 
   const stacks = (input.emptyPallets ?? []).filter((s) => blankToNull(s.weightKg) !== null);
@@ -110,5 +113,6 @@ export async function saveFinalWeightIn(tx: Prisma.TransactionClient, site: stri
     where: { id: receipt.id },
     data: { dustKg: blankToNull(input.dustKg), voidsKg: blankToNull(input.voidsKg), finalisedById: actor.id, finalisedAt: new Date() },
   });
-  return stillCoversCooked(tx, site, receipt.id);
+  await assertStocksAfter(tx, site, before, `The final weight of ${receipt.id}`, opts);
+  return receiptAt(tx, site, receipt.id);
 }

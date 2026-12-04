@@ -41,3 +41,16 @@ moisture over 100 %, more than the 1,000 g sample) is refused.
 | Re-bagging (`rebaggedBags`) | **0 – 350 bags** | 171 | 19 – 315 | 7 – 1,019 | 1 | Warehouse activity Ledger |
 | Destacking (`destackedBags`) | **0 – 4,000 bags** | 158 | 300 – 3,237.94 | 67 – 3,655 | 0 | Warehouse activity Ledger |
 | Stacking (`stackedBags`) | **0 – 3,000 bags** | 239 | 332.7 – 2,361.72 | 57 – 2,772 | 0 | Warehouse activity Ledger |
+| Moisture of a load at production (`intakeMoisture`) | **6.5 – 10.5 %** | 113 | 7.01 – 9.89 | 7 – 9.9 | 0 | Production Input RCN Quality report |
+| Nut count of a load at production (`intakeNutCount`) | **160 – 205 nuts per kg** | 113 | 167.12 – 197.88 | 162 – 198 | 0 | Production Input RCN Quality report |
+| Good kernel (production sample) (`intakeGkG`) | **205 – 265 g** | 113 | 210.12 – 257.88 | 205 – 258.5 | 0 | Production Input RCN Quality report |
+| Spotted (production sample) (`intakeSpotG`) | **5 – 35 g** | 113 | 8 – 28.52 | 8 – 30 | 0 | Production Input RCN Quality report |
+| Immature (production sample) (`intakeImmatureG`) | **0 – 35 g** | 113 | 4 – 28.88 | 3 – 38 | 1 | Production Input RCN Quality report |
+| Oil (production sample) (`intakeOilG`) | **0 – 22 g** | 113 | 0 – 18.88 | 0 – 26 | 1 | Production Input RCN Quality report |
+| Rejection (production sample) (`intakeRejectionG`) | **5 – 50 g** | 113 | 10.56 – 45.5 | 9 – 57 | 1 | Production Input RCN Quality report |
+| Voids (production sample) (`intakeVoidsG`) | **0 – 40 g** | 113 | 2.48 – 36 | 0 – 45 | 1 | Production Input RCN Quality report |
+| Shell (production sample) (`intakeShellG`) | **655 – 710 g** | 113 | 663.12 – 704.38 | 660.5 – 704.5 | 0 | Production Input RCN Quality report |
+| Fruit waste (production sample) (`intakeFruitWasteG`) | **0 – 24 g** | 113 | 2 – 21.2 | 2 – 22 | 0 | Production Input RCN Quality report |
+| Gross weight of a pallet (`palletGrossKg`) | **1,700 – 2,900 kg** | 2,960 | 1,799.14 – 2,756.3 | 633.3 – 2,993.1 | 32 | Production RCN Receipts Tally Sheet |
+| Bags on a pallet (`palletBags`) | **22 – 38 bags** | 2,960 | 24 – 35 | 8 – 41 | 27 | Production RCN Receipts Tally Sheet |
+| One weighing of empty pallets (`emptyPalletKg`) | **0 – 800 kg** | 775 | 73.75 – 680.26 | 65.1 – 5,928.4 | 5 | Production RCN Receipts Tally Sheet |

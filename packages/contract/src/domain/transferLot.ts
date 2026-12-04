@@ -10,15 +10,11 @@
  * reading far from what was sent) and only warns.
  */
 import { BAG_WEIGHT_KG, parseQty } from "./receiptMath.js";
-import { BAG_KG_RANGE, numberProblem, type NumberRule } from "./fieldRules.js";
+import { BAG_KG_RANGE, numberProblem, type FieldProblem, type NumberRule } from "./fieldRules.js";
 import { USUAL_RANGES as U } from "../data/fieldRanges.js";
 import type { TransferLotStatus } from "../types/receipt.js";
 
-/** What is wrong with a value: `soft` warns, otherwise it can't be saved. The shape ui/Input's Field shows. */
-export interface FieldProblem {
-  message: string;
-  soft: boolean;
-}
+export type { FieldProblem };
 
 const hard = (message: string): FieldProblem => ({ message, soft: false });
 const soft = (message: string): FieldProblem => ({ message, soft: true });

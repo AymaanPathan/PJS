@@ -114,7 +114,7 @@ export interface WarehouseBinStock {
   binCode: string;
   /** What is in the bin now: its Lots' kg, plus what came in and less what went out (movements), less issuedKg. */
   kg: number;
-  /** The net kg production accepted out of the bin (IssuedLoad), already taken off kg. */
+  /** The net kg production took out of the bin (IssuedLoad), already taken off kg. */
   issuedKg: number;
   lots: LotInBin[];
   /** RCN moved in or out of the bin as a whole — drying, transfers — already counted in kg. */
@@ -274,19 +274,20 @@ export function binTransferMovements(transfers: readonly TransferRequest[], site
 
 /**
  * A load production may not take: more than its Bin holds (25 Nov 2026, the team: "it can't be allowed"), not even by a
- * kilo. The Bin's stock is the one every page shows (warehouseBinStock); until it is corrected, the load waits.
+ * kilo. The Bin's stock is the one every page shows (warehouseBinStock); until it is corrected, the load's day-end weights (or
+ * its own final weight), which take it out of the Bin (1 Dec 2026), aren't saved.
  */
 export function productionLoadStockProblem(binCode: string, binKg: number, loadKg: number): string | null {
   if (loadKg <= binKg) return null;
   const kg = (x: number) => `${x.toLocaleString("en-US", { maximumFractionDigits: 2 })} kg`;
-  return `Bin ${binCode} holds ${kg(Math.max(binKg, 0))}${binKg < 0 ? ` (its stock is already ${kg(binKg)})` : ""}, less than this load's ${kg(loadKg)}. It can't be accepted until the Bin's stock is corrected: check its Lots' GRN weights and what was taken out of it.`;
+  return `Bin ${binCode} holds ${kg(Math.max(binKg, 0))}${binKg < 0 ? ` (its stock is already ${kg(binKg)})` : ""}, less than this load's ${kg(loadKg)}. It can't be taken out of the Bin until the Bin's stock is corrected: check its Lots' GRN weights and what was taken out of it.`;
 }
 
-/** A load production accepted out of a warehouse bin: its net weight (pallets and bags off) has left the bin. */
+/** A load production weighed out of a warehouse bin: once its final weight is saved, its net weight (pallets and bags off) has left the bin. */
 export interface IssuedLoad {
   binCode: string;
   netKg: number;
-  /** For the Bin's history: the day production accepted it, and its load (RCN receipt) number. */
+  /** For the Bin's history: the day its final weight was saved, and its load (RCN receipt) number. */
   date?: string;
   ref?: string;
 }
@@ -483,8 +484,8 @@ export function keptLotsByBin(receipts: ReceiptRecord[]): Map<string, number> {
  *   there, at the dried quantity.
  * - RCN taken out of a Bin as a whole — for drying, or on a truck — and what came back into one (movements) is
  *   added to or taken from it.
- * - A load production accepted has left the bin (Lokesh, 16 Nov 2026: "Once it is confirmed ... stock of RCN should be
- *   debited from warehouse stock"), at its net weight: the RCN that came out, before the factory's dust and voids. A
+ * - A load whose final weight production saved has left the bin (Lokesh, 16 Nov 2026: "Once it is confirmed ... stock of
+ *   RCN should be debited from warehouse stock"; 1 Dec 2026, the final weight is that confirmation), at its net weight: the RCN that came out, before the factory's dust and voids. A
  *   bin is debited as a whole, not Lot by Lot: a load's slip names the bin, never the Lots on its pallets. The result
  *   may go below zero (GRN and the factory's scale are different weighings); that is shown, never clamped.
  */

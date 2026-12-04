@@ -141,6 +141,7 @@ function requestItems(requests: QualityRequestView[], waiting: Set<string>): Qua
   for (const r of requests) {
     // A used one is its round's check now: warehouseFormItems lists it with the round. An answered one is approved.
     if (r.kind !== "drying_before" || r.scope.kind === "round" || r.status !== "open" || waiting.has(`drying_before:${requestTargetId(r.id)}`)) continue;
+    if (r.scope.kind === "load") continue;
     const place: QualityCheckPlace = r.scope.kind === "receipt" ? { kind: "receipt", receiptId: r.scope.receiptId } : { kind: "bin", binCode: r.scope.binCode };
     out.push({
       key: `request-${r.id}`, section: "drying", title: QUALITY_SUBMISSION_INFO.drying_before.title, reference: r.reference, warehouse: r.warehouse,
@@ -160,12 +161,20 @@ async function productionItems(site: string): Promise<QualityCheckItem[]> {
 
   for (const r of await listRcnReceipts(site)) {
     const reference = `Load ${r.id} · BTM ${r.btmNo} from ${r.binCode} · ${runName(r.batchCode)}`;
-    const link = { kind: "run" as const, runCode: r.batchCode, stage: "intake", loadId: r.id };
-    if (r.status === "waiting_for_moisture" || r.status === "on_hold") {
-      out.push({ key: `load-${r.id}`, section: "production_intake", title: r.status === "on_hold" ? "Moisture check again (load on hold)" : "Moisture check of the load", reference, warehouse: site, state: "to_do", missing: ["Moisture", "Nut count", "Decision"], since: r.createdAt, link });
+    const link = { kind: "load" as const, runCode: r.batchCode, loadId: r.id };
+    // Only what the Warehouse Incharge asked for (30 Nov 2026): a load nobody asked about isn't the QFS Officer's yet.
+    if (r.quality === "asked" && r.qualityRequest) {
+      const ask = r.qualityRequest;
+      // Their last check on this ask turned down: theirs to take again, with the reason.
+      const rejected = r.moistureChecks.filter((c) => c.status === "rejected" && c.submittedAt >= ask.askedAt).at(-1);
+      out.push({
+        key: `load-${r.id}`, section: "production_intake", title: r.moistureChecks.some((c) => c.status === "approved") ? "Quality check of the load, again" : "Quality check of the load",
+        reference, warehouse: site, state: rejected ? "rejected" : "to_do", note: rejected?.rejectReason ?? undefined,
+        live: { by: ask.askedBy, since: ask.askedAt }, missing: ["Moisture", "Nut count", "Result"], since: ask.askedAt, link,
+      });
     }
     for (const c of r.moistureChecks.filter((x) => x.status === "submitted")) {
-      out.push({ key: `load-check-${c.id}`, section: "production_intake", title: "Moisture check of the load", reference, warehouse: site, state: "waiting_approval", context: `Moisture ${c.moisture} % · nut count ${c.nutCount}`, missing: [], since: c.submittedAt, link });
+      out.push({ key: `load-check-${c.id}`, section: "production_intake", title: "Quality check of the load", reference, warehouse: site, state: "waiting_approval", context: `Moisture ${c.moisture} % · nut count ${c.nutCount}`, missing: [], since: c.submittedAt, link });
     }
   }
 

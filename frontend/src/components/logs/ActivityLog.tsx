@@ -41,10 +41,17 @@ const formatOf = (v: string | null) => (v && ISO_DATETIME.test(v) ? "datetime" :
 
 const ACTION = { create: "Created", update: "Changed", delete: "Deleted" } as const;
 
-/** Where a logged record opens, when it has a page of its own at this site. */
+/** Where a logged record opens, when it has a page of its own: at this site, or a production run and its loads. */
 function hrefOf(c: ChangeLogRecord, siteSlug: string): string | undefined {
   const first = c.recordId?.split(" · ")[0];
   if (!first) return undefined;
+  if (c.runCode) {
+    const run = `/production/runs/${encodeURIComponent(c.runCode)}`;
+    if (c.entity === "ProductionBatch" || c.entity === "ProductionBatchBin") return run;
+    // A day-end or a take-out is on the run's Production bins.
+    if (["DayEndWeight", "DayEndPalletStack", "ProductionBinTakeOut"].includes(c.entity)) return `${run}?stage=intake`;
+    return `${run}/loads/${encodeURIComponent(first)}`;
+  }
   const at = (path: string) => `/${siteSlug}/${path}/${encodeURIComponent(first)}`;
   if (c.entity === "TransferRequest" || c.entity === "TransferRequestLine") return at("transfers");
   if (c.entity === "Receipt" || c.entity === "ReceiptBranch") return at("receipts");
@@ -74,15 +81,18 @@ function fromLog(c: ChangeLogRecord, siteSlug: string): Row {
 }
 
 /**
- * The Logs page's one list: a truck's step changes (FieldChangeRecord, by their workbook labels) and every other saved
- * change (the change log), newest first. Read-only: both logs are written by the saves themselves.
+ * The Logs pages' one list: a truck's step changes (FieldChangeRecord, by their workbook labels) and every other saved
+ * change (the change log), newest first. Read-only: both logs are written by the saves themselves. Production's log, and a
+ * load's history, are the change log alone (`truck` left out), with `emptyHint` saying what they cover.
  */
-export function ActivityLog({ truck, other, loading, error, siteSlug }: {
-  truck: SiteFieldChangeRecord[];
+export function ActivityLog({ truck = [], other, loading, error, siteSlug = "", emptyHint = "Every saved change at this warehouse shows here, with who made it and when." }: {
+  truck?: SiteFieldChangeRecord[];
   other: ChangeLogRecord[];
   loading: boolean;
   error: string | null;
-  siteSlug: string;
+  /** The warehouse a truck's or transfer's row opens at; production's rows open their run instead. */
+  siteSlug?: string;
+  emptyHint?: string;
 }) {
   const rows = useMemo(
     () => [...truck.map((c) => fromTruck(c, siteSlug)), ...other.map((c) => fromLog(c, siteSlug))].sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : 0)),
@@ -171,7 +181,7 @@ export function ActivityLog({ truck, other, loading, error, siteSlug }: {
           rows={search.filtered}
           keyFn={(r) => r.key}
           emptyTitle={rows.length === 0 ? "No changes recorded yet" : "No changes match"}
-          emptyHint={rows.length === 0 ? "Every saved change at this warehouse shows here, with who made it and when." : "Try a different search or clear the column filters."}
+          emptyHint={rows.length === 0 ? emptyHint : "Try a different search or clear the column filters."}
         />
       )}
     </div>

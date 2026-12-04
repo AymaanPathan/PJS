@@ -8,7 +8,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import type { UserView } from "../types/user";
 import { api, ApiError, UNAUTHORIZED_EVENT } from "../repository/api";
-import { CENTRAL_ONLY_ROLES, canAccessProduction, canRecordIntake, canRunProduction, canSeeFactory, canTakeFactoryChecks, canCorrectRecords, canWriteStageDirectly, type Role } from "../data/roles";
+import { CENTRAL_ONLY_ROLES, canAccessProduction, canRecordIntake, canRunProduction, canWeighLoads, canSeeFactory, canTakeFactoryChecks, canReadProductionLogs, canWriteStageDirectly, type Role } from "../data/roles";
 import { warehouseSlug } from "../config/sites";
 
 type Status = "loading" | "anonymous" | "authenticated";
@@ -100,8 +100,8 @@ export function useHasRole(...roles: Role[]): boolean {
 
 /**
  * Who does which side of a production load (contract's canRecordIntake / canRunProduction / canSeeFactory): the warehouse
- * team records, checks and weighs it and sees only that; the production team sees the whole of production, the
- * warehouse's forms included, and accepts the load and runs what follows.
+ * team records and checks it and sees only that; production weighs it, sees the whole of production, the warehouse's forms
+ * included, and runs what follows.
  */
 export function useProductionPermissions() {
   const role = useMe().role;
@@ -109,21 +109,25 @@ export function useProductionPermissions() {
   const intake = canRecordIntake(role);
   const factory = canRunProduction(role);
   return {
-    /** Record and weigh a load, approve its moisture check (Admin / Warehouse Incharge). */
+    /** Record a load, ask the QFS Officer for its quality check and approve it (Admin / Warehouse Incharge). */
     intake,
-    /** Accept a load, every record after it and its quality checks (Admin / Production Incharge). */
+    /** Weigh a load: its pallets, production bin, empty pallets, dust and voids (Admin / Production Incharge, 30 Nov 2026). */
+    weigh: canWeighLoads(role),
+    /** Every record after a load's weighing, and its quality checks (Admin / Production Incharge). */
     factory,
     /** See production past the intake: silos, Lots, every stage (the production team and Admin; the QFS Officer, for their checks). */
     seeFactory: canSeeFactory(role) || canTakeFactoryChecks(role),
-    /** Take a moisture check on a load (the warehouse team's QFS Officer, or its Incharge directly). */
-    moistureCheck: intake || isQfs,
-    /** Take a quality check after acceptance (QC-2 onwards): the QFS Officer's, approved by the Production Incharge, or theirs directly. */
+    /** Take a load's quality check: the QFS Officer, once asked, sent for approval; an Admin's own applies at once. */
+    moistureCheck: isQfs || role === "admin",
+    /** Take a quality check after the weighing (QC-2 onwards): the QFS Officer's, approved by the Production Incharge, or theirs directly. */
     factoryCheck: canTakeFactoryChecks(role),
     /** Download the production workbook: everyone with Production but the QFS Officer, whose checks are on screen. */
     exportWorkbook: !isQfs,
     isAdmin: role === "admin",
-    /** Who may still correct a load production has accepted: an Admin or the Warehouse Incharge (contract canCorrectRecords). */
-    correctRecords: canCorrectRecords(role),
+    /** See the production bins: their stock, day-end weights and take-outs (the production team and Admin; not the QFS Officer). */
+    productionBins: canSeeFactory(role),
+    /** Read production's log and a load's history (Admin / Production Incharge, 1 Dec 2026). */
+    readLogs: canReadProductionLogs(role),
   };
 }
 

@@ -23,6 +23,7 @@ import { importRoutes } from "./routes/imports.js";
 import { workbookRoutes } from "./routes/workbook.js";
 import { productionRoutes } from "./routes/production.js";
 import { productionBatchRoutes } from "./routes/productionBatches.js";
+import { productionBinRoutes } from "./routes/productionBins.js";
 import { productionWorkbookRoutes } from "./routes/productionWorkbook.js";
 import { rcnReceiptRoutes } from "./routes/rcnReceipts.js";
 import { productionApprovalRoutes } from "./routes/productionApprovals.js";
@@ -126,6 +127,7 @@ export function buildApp() {
   app.register(workbookRoutes);
   app.register(productionRoutes);
   app.register(productionBatchRoutes);
+  app.register(productionBinRoutes);
   app.register(productionWorkbookRoutes);
   app.register(rcnReceiptRoutes);
   app.register(productionApprovalRoutes);

@@ -157,7 +157,7 @@ export function NewProductionRunPage() {
               <div key={i} className={`grid sm:grid-cols-[auto_1fr_1fr_1fr_auto] gap-3 items-end rounded-xl border p-3 ${i === halfDone && error ? "border-danger-300 bg-danger-50/40" : "border-warmstone-200"}`}>
                 <span className="text-[12px] font-bold text-warmstone-500 pb-2.5">Load {i + 1}</span>
                 <Field label="Date">
-                  <DateInput value={l.date} onChange={(v) => setLoad(i, { date: v })} className={inputClass} />
+                  <DateInput value={l.date} onChange={(v) => setLoad(i, { date: v })} max={todayIso()} className={inputClass} />
                 </Field>
                 <Field label="BTM number">
                   <input className={`${inputClass} tabular-nums`} value={l.btmNo} onChange={(e) => setLoad(i, { btmNo: e.target.value })} placeholder="e.g. 112" />

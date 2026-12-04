@@ -17,7 +17,7 @@ interface PendingApprovals {
   supplierRequests: Loaded<SupplierRequestView>;
   /** The QFS Officer's drying, transfer lot and triage checks waiting on this reviewer (contract domain/qualityChecks.ts). */
   qualityChecks: Loaded<QualitySubmissionView>;
-  /** Production's queue for this person: loads to accept, checks to approve (contract domain/productionApprovals.ts). */
+  /** Production's queue for this person: checks to approve (contract domain/productionApprovals.ts). */
   production: Loaded<ProductionApproval>;
   /** Which queues this person has at all; a page shows only these. */
   reviews: { procurement: boolean; production: boolean };

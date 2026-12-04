@@ -55,9 +55,9 @@ describe("role access policy", () => {
   });
 
   it("lets the Production Incharge write in Production, and the Factory Manager only read it", () => {
-    expect(isAllowed("production_incharge", "POST", "/api/production/rcn-receipts/RR-1/accept")).toBe(true);
+    expect(isAllowed("production_incharge", "PUT", "/api/production/batches/PR-1/day-ends")).toBe(true);
     expect(isAllowed("production_incharge", "DELETE", "/api/production/lot-cook-runs/3")).toBe(true);
-    for (const [method, path] of [["POST", "/api/production/rcn-receipts/RR-1/accept"], ["POST", "/api/production/factory-lots"], ["POST", "/api/production/workbook/preview"]] as const) {
+    for (const [method, path] of [["PUT", "/api/production/batches/PR-1/day-ends"], ["POST", "/api/production/batches/PR-1/take-outs"], ["POST", "/api/production/factory-lots"], ["POST", "/api/production/workbook/preview"]] as const) {
       expect(isAllowed("factory_manager", method, path)).toBe(false);
     }
   });

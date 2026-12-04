@@ -7,7 +7,7 @@ import { SILO_SIZES, SIZING_GRADES, sizingGramsTotal, type SiloSize } from "@ana
 import { TRUCK_STATUS_LABELS, truckCategory } from "@anagroci/contract/domain/byProducts";
 import { ENTRY_DEFS, ENTRY_KINDS, durationHours, machineSampleFigures, shellSampleFigures, sizeWord, type EntryKind } from "@anagroci/contract/domain/lotEntries";
 import { RCN_RECEIPT_STATUS_LABELS, qualityFigures } from "@anagroci/contract/domain/rcnReceipt";
-import { JUTE_BAG_KG, weighingTotals } from "@anagroci/contract/domain/rcnWeighing";
+import { palletBagsKg, weighingTotals } from "@anagroci/contract/domain/rcnWeighing";
 import type { RcnReceipt } from "@anagroci/contract/types/rcnReceipt";
 import { listBatches } from "../../services/production/batches.js";
 import { listBoilerReadings, listTrucks } from "../../services/production/byProducts.js";
@@ -84,7 +84,7 @@ function tallyRows(loads: RcnReceipt[]): TabRow[] {
     return r.pallets.map((p, i) => {
       const last = i === r.pallets.length - 1;
       const palletKg = last ? joinList(stacks.slice(i)) : stacks[i] ?? "";
-      const bagsKg = round2((Number(p.bags) || 0) * JUTE_BAG_KG);
+      const bagsKg = round2(palletBagsKg(p));
       return {
         slNo: ++slNo, date: r.date, week: weekNum(r.date), month: monthWord(r.date), binCode: r.binCode, factoryBin: p.factoryBin,
         btmNo: r.btmNo, palletNo: p.no, grossKg: p.grossKg, bags: p.bags, bagsKg, palletKg,
@@ -106,13 +106,16 @@ export async function exportRows(site: string): Promise<Partial<Record<Tab["id"]
 
   return {
     receipts: loads.map((r) => {
-      const t = weighingTotals(r.pallets, r.finalWeight ?? undefined);
-      const closed = r.finalWeight !== null;
+      // The load's kg as every screen has them: its own final weight, or its share of its production bins' day-end weights.
+      const t = r.weighing;
+      const closed = t.closed;
+      // A load weighed since 1 Dec 2026 goes into production bins, not the silos: its dust and voids are its bins' day-ends'.
+      const own = r.finalWeight !== null;
       return {
         date: r.date, cropYear: r.cropYear, btmNo: r.btmNo, binCode: r.binCode, factoryBin: joinList([...new Set(r.pallets.map((p) => p.factoryBin))]),
-        // Before the final weight there are no pallets' tare, dust or voids yet: a net then would only be half the story.
+        // Before the empty pallets are weighed there is no tare yet: a net then would only be half the story.
         grossKg: r.pallets.length ? t.grossKg : null, tareKg: closed ? round2(t.bagsKg + t.palletKg) : null, netKg: closed ? t.netKg : null,
-        dustKg: r.finalWeight?.dustKg ?? null, voidsKg: r.finalWeight?.voidsKg ?? null, toSilosKg: closed ? t.toSilosKg : null,
+        dustKg: r.finalWeight?.dustKg ?? null, voidsKg: r.finalWeight?.voidsKg ?? null, toSilosKg: closed && own ? t.toSilosKg : null,
         status: RCN_RECEIPT_STATUS_LABELS[r.status],
       };
     }),

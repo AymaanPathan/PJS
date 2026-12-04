@@ -25,6 +25,7 @@ import openpyxl
 
 ROOT = Path(__file__).resolve().parents[1]
 SHEETS = ROOT / "docs/Procurement/new sheets"
+PRODUCTION = ROOT / "docs/Production"
 OUT_TS = ROOT / "packages/contract/src/data/fieldRanges.ts"
 OUT_MD = ROOT / "docs/FIELD_RANGES.md"
 
@@ -36,9 +37,17 @@ AL = ("ANAGROCI DATA PROCUREMENT 2026.xlsx", "Warehouse activity Ledger", 1)
 DI = ("Suppliers Offloading_Bouake Warehouse Report.xlsx", "DISCHARGEMENT", 4)
 CH = ("Dispatch RCN from Bouake Warehouse Report.xlsx", "CHARGEMENT", 4)
 YK = ("Bouake RCN Receiving at Factory Report.xlsx", "Bouake Stock Reciving", 6)
+# Production's intake (30 Nov 2026, user: the production intake forms get the same ranges): its tally sheet (one row per
+# pallet on the scale; the empty pallets' weighings, dust and voids on the load's rows) and its quality report (one row per
+# load's sample). A fourth element names the folder, when it isn't procurement's.
+PT = ("19.RCN Receipts Tally Sheet.xlsx", "Online", 2, PRODUCTION)
+PQ = ("2. Input RCN Quality report.xlsx", "2. Input RCN Quality report", 2, PRODUCTION)
+# Sheets that end in a grand-total row (no S.No, every column summed): only rows with a serial number are readings.
+NUMBERED = {PT}
 
 SHORT = {TR: "Truck Reception", WR: "Warehouse Receiving", DB: "Drying Batch", AL: "Warehouse activity Ledger",
-         DI: "Bouaké offloading (DISCHARGEMENT)", CH: "Bouaké dispatch (CHARGEMENT)", YK: "Yakro receiving"}
+         DI: "Bouaké offloading (DISCHARGEMENT)", CH: "Bouaké dispatch (CHARGEMENT)", YK: "Yakro receiving",
+         PT: "Production RCN Receipts Tally Sheet", PQ: "Production Input RCN Quality report"}
 
 
 def col(sheet, column, zero_blank=False, kind=None):
@@ -91,6 +100,23 @@ MEASURES = [
     ("destackedBags", "Destacking", "bags", [col(AL, 5, True, "DESTA")]),
     # Bags stacked within the same Bin (3 Dec 2026, user): the ledger's "Staking" rows.
     ("stackedBags", "Stacking", "bags", [col(AL, 5, True, "^STAK")]),
+    # Production intake: a load's sample at the factory, after the warehouse stored (and maybe dried) it — its own readings,
+    # so the warehouse's ranges stay what the warehouse sheets say.
+    ("intakeMoisture", "Moisture of a load at production", "%", [col(PQ, 10, True)]),
+    ("intakeNutCount", "Nut count of a load at production", "nuts per kg", [col(PQ, 9, True)]),
+    ("intakeGkG", "Good kernel (production sample)", "g", [col(PQ, 12, True)]),
+    ("intakeSpotG", "Spotted (production sample)", "g", [col(PQ, 13)]),
+    ("intakeImmatureG", "Immature (production sample)", "g", [col(PQ, 14)]),
+    ("intakeOilG", "Oil (production sample)", "g", [col(PQ, 15)]),
+    ("intakeRejectionG", "Rejection (production sample)", "g", [col(PQ, 16)]),
+    ("intakeVoidsG", "Voids (production sample)", "g", [col(PQ, 17)]),
+    ("intakeShellG", "Shell (production sample)", "g", [col(PQ, 18, True)]),
+    ("intakeFruitWasteG", "Fruit waste (production sample)", "g", [col(PQ, 19)]),
+    # Production intake: the scale
+    ("palletGrossKg", "Gross weight of a pallet", "kg", [col(PT, 9, True)]),
+    ("palletBags", "Bags on a pallet", "bags", [col(PT, 10, True)]),
+    ("emptyPalletKg", "One weighing of empty pallets", "kg", [col(PT, 12, True)]),
+    # No dust or voids range: the sheet has them for 24 loads only (BTM 109–130), too few to say what is usual.
 ]
 
 
@@ -133,8 +159,8 @@ _cache = {}
 
 def rows_of(sheet):
     if sheet not in _cache:
-        file, name, header = sheet
-        wb = openpyxl.load_workbook(SHEETS / file, read_only=True, data_only=True)
+        file, name, header, *folder = sheet
+        wb = openpyxl.load_workbook((folder[0] if folder else SHEETS) / file, read_only=True, data_only=True)
         _cache[sheet] = list(wb[name].iter_rows(values_only=True))[header:]
     return _cache[sheet]
 
@@ -144,6 +170,8 @@ def values(spec):
     for r in rows_of(spec["sheet"]):
         kind, activity = spec["kind"], str(r[1] if len(r) > 1 else "").strip().upper()
         if kind and not (activity.startswith(kind[1:]) if kind.startswith("^") else kind in activity):
+            continue
+        if spec["sheet"] in NUMBERED and num(r[0]) is None:
             continue
         v = num(r[spec["column"] - 1]) if spec["column"] - 1 < len(r) else None
         if v is None or (spec["zero_blank"] and v == 0) or v < 0:

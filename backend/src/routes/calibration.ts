@@ -1,6 +1,6 @@
 /**
- * Production Phase 2: Calibration. Thin, like rcnReceipts.ts. A load needs no route of its own here: production's
- * acceptance puts it into the silos (rcnReceipts). Calibration is the factory's side, after that acceptance: the
+ * Production Phase 2: Calibration. Thin, like rcnReceipts.ts. A load needs no route of its own here: its final weight
+ * puts it into the silos (rcnWeighing). Calibration is the factory's side, after the weighing: the
  * production team sees it, and the Production Incharge (or Admin) takes its QC-2 checks and moves nuts between silos.
  * The warehouse team never reaches it (18 Nov 2026).
  */

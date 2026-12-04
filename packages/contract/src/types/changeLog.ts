@@ -22,4 +22,6 @@ export interface ChangeLogRecord {
   fieldLabel: string | null;
   oldValue: string | null;
   newValue: string | null;
+  /** For a production run, a load and a load's pallets and checks: the run it belongs to, so its page can be opened. */
+  runCode?: string;
 }

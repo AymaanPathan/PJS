@@ -4,78 +4,103 @@
  * "Phase 1 — Batch & Intake" document (Oct 2026). Weighing (steps 3–4) is in rcnWeighing.ts.
  */
 
+import { numberProblem, type FieldProblem, type NumberRule } from "./fieldRules.js";
+import { USUAL_RANGES as U } from "../data/fieldRanges.js";
+
 /**
- * The doc's receipt statuses, moisture check then weighing, then the factory's acceptance (Lokesh, 16 Nov 2026: the
- * warehouse enters quantity and quality, "then operations will accept"). Intake and Calibration are one stage (decision,
- * Nov 2026: the 9 silos' kg per size are never known, only the total), so a load is Calibrated the moment production
- * accepts it: net − dust − voids is what went into the silos.
+ * A load's intake is three teams side by side, none waiting for another (user, 30 Nov 2026): the warehouse records the load
+ * and asks for its quality, the QFS Officer checks it, production weighs it. So a load has two statuses, each derived and
+ * never stored: where its kg stand (this one) and where its quality stands (RcnQualityStatus). Intake and Calibration are
+ * one stage (decision, Nov 2026: the 9 silos' kg per size are never known, only the total). There is no separate acceptance
+ * (user, 1 Dec 2026: "we don't need this"). A load is weighed pallet by pallet; once its production bins' day-end weights are
+ * saved (domain/dayEndWeights.ts) its net is out of its warehouse bin and in the production bin(s), "calibrated" here. A load
+ * with its own final weight (before 1 Dec 2026, or from the tally sheet) is the same once that is saved, and in the silos.
  */
-export type RcnReceiptStatus =
-  | "waiting_for_moisture" | "moisture_pending" | "on_hold" | "waiting_for_weighing" | "weighing" | "waiting_for_acceptance" | "calibrated";
+export type RcnReceiptStatus = "waiting_for_weighing" | "weighing" | "calibrated";
 
 export const RCN_RECEIPT_STATUS_LABELS: Record<RcnReceiptStatus, string> = {
-  waiting_for_moisture: "Waiting for moisture",
-  moisture_pending: "Moisture · waiting for approval",
-  on_hold: "On hold",
   waiting_for_weighing: "Waiting for weighing",
-  weighing: "Weighing in progress",
-  waiting_for_acceptance: "Weighed · waiting for production",
-  calibrated: "Calibrated",
+  weighing: "Weighing · day-end weights to come",
+  calibrated: "Weighed · out of the warehouse",
 };
 
-/** "OK → after approval, Waiting for weighing; Hold → On hold; weighing stays locked until re-checked." */
+/**
+ * Where a load's quality stands. not_asked: the Warehouse Incharge hasn't asked the QFS Officer yet. asked: the QFS Officer
+ * is asked (their check rejected counts as still asked: it is theirs to take again). pending_approval: their check waits for
+ * the Warehouse Incharge. ok / on_hold: the newest approved check's result.
+ */
+export type RcnQualityStatus = "not_asked" | "asked" | "pending_approval" | "ok" | "on_hold";
+
+export const RCN_QUALITY_STATUS_LABELS: Record<RcnQualityStatus, string> = {
+  not_asked: "Not asked yet",
+  asked: "Waiting for QFS",
+  pending_approval: "Waiting for approval",
+  ok: "OK",
+  on_hold: "Failed · on hold",
+};
+
+/** Whose move the quality is, as the screens say it; null when nobody's. */
+export const RCN_QUALITY_WAITS_ON: Record<RcnQualityStatus, string | null> = {
+  not_asked: "Warehouse Incharge, to ask the QFS Officer",
+  asked: "QFS Officer",
+  pending_approval: "Warehouse Incharge, to approve",
+  ok: null,
+  on_hold: "Warehouse Incharge, to ask for a new check",
+};
+
+/** Whose move the kg are. */
+export const RCN_STATUS_WAITS_ON: Record<RcnReceiptStatus, string | null> = {
+  waiting_for_weighing: "Production, to weigh",
+  weighing: "Production, to save the day-end weights",
+  calibrated: null,
+};
+
+/** "OK → the load is fine; Hold → too wet, checked again later." Neither holds back the weighing (user, 30 Nov 2026). */
 export type MoistureDecision = "ok" | "hold";
 
 export const MOISTURE_DECISION_LABELS: Record<MoistureDecision, string> = { ok: "OK", hold: "Fail · hold for re-check" };
 
-/** A submitted check waits for the Incharge; an Incharge's or Admin's own entry is approved as it is saved. */
+/** A QFS Officer's check waits for the Warehouse Incharge; an Admin's own entry is approved as it is saved. */
 export type MoistureCheckStatus = "submitted" | "approved" | "rejected";
 
-/**
- * Derived from the receipt's checks, never stored. A check waiting for approval wins (the doc: "Saved as
- * PENDING — receipt does NOT change yet", so the screen says who is next); otherwise the newest approved
- * check decides; a rejected one changes nothing. Past moisture, the weighing decides: a pallet weighed
- * means Weighing in progress, a saved final weight means it waits for production, and production's acceptance means
- * Calibrated (its total is in the silos).
- */
-export function rcnReceiptStatus(
-  checks: { status: MoistureCheckStatus; decision: MoistureDecision }[],
-  weighing: { pallets: number; finalised: boolean; accepted?: boolean } = { pallets: 0, finalised: false },
-): RcnReceiptStatus {
-  if (checks.some((c) => c.status === "submitted")) return "moisture_pending";
-  const approved = checks.filter((c) => c.status === "approved").at(-1); // checks are oldest first
-  if (!approved) return "waiting_for_moisture";
-  if (approved.decision !== "ok") return "on_hold";
-  if (weighing.accepted) return "calibrated";
-  if (weighing.finalised) return "waiting_for_acceptance";
+/** Where the kg stand: a pallet weighed is Weighing; its day-end weights (or its own final weight) saved, Calibrated. */
+export function rcnReceiptStatus(weighing: { pallets: number; finalised: boolean }): RcnReceiptStatus {
+  if (weighing.finalised) return "calibrated";
   return weighing.pallets > 0 ? "weighing" : "waiting_for_weighing";
 }
 
 /**
- * Why production can't accept the load yet, or null when it can. Production accepts what the warehouse finished: an OK
- * moisture check approved, nothing waiting for approval, and the final weight saved — the net it accepts out of the
- * warehouse bin is only known then.
+ * Where the quality stands, from the load's checks (oldest first) and whether the QFS Officer is asked right now. A check
+ * waiting for approval wins (the screen says who is next); then a live ask; then the newest approved check. A rejected
+ * check changes nothing.
  */
-export function acceptanceProblem(status: RcnReceiptStatus): string | null {
-  switch (status) {
-    case "waiting_for_acceptance": return null;
-    case "calibrated": return "Production already accepted this load.";
-    case "waiting_for_moisture": return "The warehouse hasn't checked its moisture yet.";
-    case "moisture_pending": return "Its moisture check is waiting for the Warehouse Incharge's approval.";
-    case "on_hold": return "Its moisture check failed: it is on hold until it is checked again.";
-    case "waiting_for_weighing":
-    case "weighing": return "The warehouse hasn't saved its final weight yet.";
-  }
+export function rcnQualityStatus(checks: { status: MoistureCheckStatus; decision: MoistureDecision }[], asked: boolean): RcnQualityStatus {
+  if (checks.some((c) => c.status === "submitted")) return "pending_approval";
+  if (asked) return "asked";
+  const approved = checks.filter((c) => c.status === "approved").at(-1);
+  if (!approved) return "not_asked";
+  return approved.decision === "ok" ? "ok" : "on_hold";
+}
+
+/** Why the Warehouse Incharge can't ask the QFS Officer for a check now, or null. One ask, or one check, at a time. */
+export function askQualityProblem(quality: RcnQualityStatus): string | null {
+  if (quality === "asked") return "The QFS Officer is already asked for this load's quality check.";
+  if (quality === "pending_approval") return "A quality check of this load is waiting for your approval.";
+  return null;
 }
 
 /**
- * A load's steps can be recorded in any order (team decision, Nov 2026: the floor fills in what it has, when it has it;
- * nothing waits for an earlier form). The one limit on a moisture check is approval: while one waits for the Incharge,
- * a second would race it.
+ * Why a quality check can't be sent now, or null. The QFS Officer checks a load the Warehouse Incharge asked for (user, 30 Nov
+ * 2026: "the warehouse team will initiate the quality check"); an Admin may enter one directly. Either way, a check already
+ * waiting for approval holds back a second, which would race it.
  */
-export const canTakeMoistureCheck = (status: RcnReceiptStatus): boolean => status !== "moisture_pending";
+export function moistureCheckRefusal(quality: RcnQualityStatus, byQfs: boolean): string | null {
+  if (quality === "pending_approval") return "A quality check of this load is already waiting for approval.";
+  if (byQfs && quality !== "asked") return "The Warehouse Incharge hasn't asked for a quality check of this load.";
+  return null;
+}
 
-/** Intake & Calibration is over for the load: weighed, accepted by production, and its total in the silos. */
+/** The load's intake is over: its net is known and out of the warehouse bin. */
 export const isIntakeDone = (status: RcnReceiptStatus): boolean => status === "calibrated";
 
 /** The cut-test parts, as in the client's "2. Input RCN Quality report" columns. */
@@ -165,32 +190,114 @@ export function cropYearError(v: string | undefined): string | null {
   return /^\d{4}$/.test(t) && Number(t) >= 2000 && Number(t) <= 2100 ? null : `Crop year "${t}" should be a year, like 2026.`;
 }
 
+const hard = (message: string): FieldProblem => ({ message, soft: false });
+const soft = (message: string): FieldProblem => ({ message, soft: true });
+
+/**
+ * The BTM number off the slip. The client's sheets have only numbers (109, 1001): anything else is a warning, letters and
+ * digits with - or / still save (a slip may carry a prefix); other characters are a typing slip.
+ */
+export function btmNoProblem(v: string | undefined): FieldProblem | undefined {
+  const t = (v ?? "").trim();
+  if (!t) return hard("Enter the BTM number from the slip.");
+  if (!/^[A-Za-z0-9](?:[A-Za-z0-9/-]{0,18}[A-Za-z0-9])?$/.test(t)) return hard("Letters, numbers, - and / only (up to 20).");
+  return /^\d+$/.test(t) ? undefined : soft("BTM numbers on the slips are numbers only, like 112. Please check.");
+}
+
+/**
+ * The load's date: required, and never in the future (user, 2 Dec 2026: "user can't select for future"). It decides which
+ * day-end weights the load's pallets belong to (domain/dayEndWeights.ts), so a load dated ahead would sit in a day that hasn't
+ * come. `today` is the caller's day; the server allows one day more, for a clock in another time zone (rcnFutureLimit).
+ */
+export function rcnDateProblem(date: string | undefined, today: string): FieldProblem | undefined {
+  const d = (date ?? "").trim();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) return hard("Enter the date.");
+  return d > today ? hard("A load can't be dated in the future.") : undefined;
+}
+
+/**
+ * The latest date the server takes for a load: its own today plus one day, so a screen whose clock is already on tomorrow
+ * (another time zone) is never refused for a date its own calendar allowed. The screen itself stops at its own today.
+ */
+export function rcnFutureLimit(today: string): string {
+  const d = new Date(`${today}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + 1);
+  return d.toISOString().slice(0, 10);
+}
+
+/** The crop year against the load's date: a crop year far from the day the load came is pointed out. */
+export function cropYearProblem(cropYear: string | undefined, date: string | undefined): FieldProblem | undefined {
+  const problem = cropYearError(cropYear);
+  if (problem) return hard(problem);
+  const t = (cropYear ?? "").trim();
+  const year = Number((date ?? "").slice(0, 4));
+  return t && year && Math.abs(Number(t) - year) > 1 ? soft(`Crop year ${t} is far from the load's date (${year}). Please check.`) : undefined;
+}
+
 export interface MoistureFormValues extends GramValues {
   moisture?: string;
   nutCount?: string;
   decision?: string;
 }
 
-/** The doc's form checks; the first problem found, or null. Values are kept exactly as typed. */
+export type MoistureField = "moisture" | "nutCount" | "sampleG" | CutTestGram | "decision";
+
+/**
+ * The quality check's numbers. Hard limits are only what can't be: over 100 % moisture, part of a nut, a part heavier than
+ * the 1,000 g sample. The usual range of each comes from the client's "2. Input RCN Quality report" (data/fieldRanges.ts,
+ * 113 loads); outside it only warns (Nov 2026: "all values can be saved, just warn the user").
+ */
+export const MOISTURE_NUMBER_RULES: Record<Exclude<MoistureField, "decision" | "sampleG">, NumberRule> = {
+  moisture: { min: 0, max: 100, unit: "%", usual: U.intakeMoisture },
+  nutCount: { integer: true, positive: true, unit: "nuts per kg", usual: U.intakeNutCount },
+  gkG: { min: 0, max: 1000, unit: "g", usual: U.intakeGkG },
+  spotG: { min: 0, max: 1000, unit: "g", usual: U.intakeSpotG },
+  immatureG: { min: 0, max: 1000, unit: "g", usual: U.intakeImmatureG },
+  oilG: { min: 0, max: 1000, unit: "g", usual: U.intakeOilG },
+  rejectionG: { min: 0, max: 1000, unit: "g", usual: U.intakeRejectionG },
+  voidsG: { min: 0, max: 1000, unit: "g", usual: U.intakeVoidsG },
+  shellG: { min: 0, max: 1000, unit: "g", usual: U.intakeShellG },
+  fruitWasteG: { min: 0, max: 1000, unit: "g", usual: U.intakeFruitWasteG },
+};
+
+const MOISTURE_NAMES: Record<MoistureField, string> = {
+  moisture: "Moisture", nutCount: "Nut count", sampleG: "Sample weight", decision: "Result",
+  ...(Object.fromEntries(CUT_TEST_GRAMS.map(([k, label]) => [k, label])) as Record<CutTestGram, string>),
+};
+
+/**
+ * What is wrong with each value of a quality check, by field: hard (never saved) or soft (a warning). Moisture, nut count and
+ * the result are required; the cut test is optional, but grams need the sample they were cut from.
+ */
+export function moistureCheckProblems(v: MoistureFormValues): Partial<Record<MoistureField, FieldProblem>> {
+  const out: Partial<Record<MoistureField, FieldProblem>> = {};
+  for (const [key, rule] of Object.entries(MOISTURE_NUMBER_RULES) as [keyof typeof MOISTURE_NUMBER_RULES, NumberRule][]) {
+    const raw = (v[key] ?? "").trim();
+    if (!raw) {
+      if (key === "moisture" || key === "nutCount") out[key] = hard(`Enter the ${MOISTURE_NAMES[key].toLowerCase()}.`);
+      continue;
+    }
+    if (raw.startsWith("-")) { out[key] = hard(`${MOISTURE_NAMES[key]} can't be negative.`); continue; }
+    const p = numberProblem(rule, raw, MOISTURE_NAMES[key]);
+    if (p) out[key] = p;
+  }
+  const anyGrams = CUT_TEST_GRAMS.some(([k]) => (v[k] ?? "").trim() !== "");
+  const sample = (v.sampleG ?? "").trim();
+  if (!sample) {
+    if (anyGrams) out.sampleG = hard("Enter the sample weight the grams were cut from.");
+  } else {
+    const p = numberProblem({ positive: true, unit: "g" }, sample, "Sample weight");
+    // Every row of the client's quality report is a 1,000 g sample ("cuts 1 kg of nuts open").
+    out.sampleG = p ?? (Number(sample) !== Number(DEFAULT_SAMPLE_G) ? soft("The quality report's samples are 1,000 g. Please check.") : undefined);
+    if (!out.sampleG) delete out.sampleG;
+  }
+  if (v.decision !== "ok" && v.decision !== "hold") out.decision = hard("Choose OK or Fail.");
+  return out;
+}
+
+/** The first problem that keeps a quality check from being saved, or null. Values are kept exactly as typed. */
 export function moistureCheckError(v: MoistureFormValues): string | null {
-  const moisture = num(v.moisture);
-  if (moisture === null) return "Enter the moisture %.";
-  if (Number.isNaN(moisture) || moisture < 0 || moisture > 20) return "Moisture must be a number between 0 and 20.";
-  const nutCount = num(v.nutCount);
-  if (nutCount === null) return "Enter the nut count.";
-  if (Number.isNaN(nutCount) || nutCount <= 0) return "Nut count must be a number above 0.";
-  for (const [key, label] of CUT_TEST_GRAMS) {
-    const g = num(v[key]);
-    if (g !== null && (Number.isNaN(g) || g < 0)) return `${label} must be a number of grams, 0 or more.`;
-  }
-  const sample = num(v.sampleG);
-  const gramsTotal = CUT_TEST_GRAMS.reduce((n, [key]) => n + (num(v[key]) ?? 0), 0);
-  if (gramsTotal > 0) {
-    if (sample === null || Number.isNaN(sample) || sample <= 0) return "Enter the sample weight the grams were cut from.";
-    if (gramsTotal > sample) return `The grams add up to ${gramsTotal} g, more than the ${sample} g sample.`;
-  }
-  if (v.decision !== "ok" && v.decision !== "hold") return "Choose OK or Fail.";
-  return null;
+  return Object.values(moistureCheckProblems(v)).find((p) => p && !p.soft)?.message ?? null;
 }
 
 const sameBtm = (a: string, b: string) => a.trim().toUpperCase() === b.trim().toUpperCase();
@@ -204,53 +311,38 @@ export function sameBtmAndBin<T extends { btmNo: string; binCode: string }>(exis
 }
 
 /**
- * The stages one RCN receipt (one load) walks through on the production floor, as the client's sheets record them:
- * "1. RCN Receipts" (the load and its BTM slip), "2. Input RCN Quality report" (moisture and cut test), "19. RCN
- * Receipts Tally Sheet" (each pallet on the scale, then empty pallets, dust and voids, which also closes the "4.
- * Calibration Process report" row: no kg per silo is recorded, only the total). One stage, one form — the receipt
- * page shows them as separate steps, like a truck's.
+ * The parts of one load on the production floor, as the client's sheets record them: "1. RCN Receipts" (the load and its BTM
+ * slip), "2. Input RCN Quality report" (moisture and cut test), "19. RCN Receipts Tally Sheet" (each pallet on the scale, then
+ * empty pallets, dust and voids, now the production bin's day-end weights).
  */
-export type RcnStageId = "receipt" | "moisture" | "pallets" | "final_weight" | "acceptance";
+export type RcnStageId = "receipt" | "moisture" | "pallets" | "final_weight";
 
-/** done · current (the next job) · waiting (done here, waiting for the Incharge's approval) · todo (not reached yet). */
-export type RcnStageState = "done" | "current" | "waiting" | "todo";
+/** done · waiting (on another team: asked, or for approval) · todo. Every part can be worked on at any time. */
+export type RcnStageState = "done" | "waiting" | "todo";
 
 export const RCN_STAGES: { id: RcnStageId; label: string; hint: string }[] = [
   { id: "receipt", label: "RCN receipt", hint: "The load and the BTM slip that came with it." },
-  { id: "moisture", label: "Moisture check", hint: "Sample moisture, nut count and cut test. OK lets the load be weighed." },
-  { id: "pallets", label: "Pallet weighing", hint: "Each pallet on the scale: gross weight and bags." },
-  { id: "final_weight", label: "Final weight", hint: "Empty pallets, dust and voids. Net − dust − voids is what goes into the silos." },
-  { id: "acceptance", label: "Accepted by production", hint: "Production accepts the warehouse's load: its net leaves the warehouse bin, net − dust − voids goes into the silos." },
+  { id: "moisture", label: "Quality check", hint: "Asked by the warehouse, taken by the QFS Officer, approved by the Warehouse Incharge." },
+  { id: "pallets", label: "Pallet weighing", hint: "Each pallet on the scale: gross weight, bags and its production bin." },
+  { id: "final_weight", label: "Day-end weights", hint: "The day's empty pallets, dust and voids for each production bin. Saved, the net leaves the source bin and is in the production bin." },
 ];
 
 /**
- * Each step of a load stands on its own — steps are recorded in any order — so each is done by what it holds: an OK
- * moisture check approved, a pallet weighed, the final weight saved, production's acceptance (which puts the load into the
- * silos). A check waiting for approval is "waiting". The first step not done yet is "current": what to do next, not a lock.
+ * Each part of a load stands on its own (user, 30 Nov 2026: "all the steps in intake is async"), so each is done by what it
+ * holds: an OK quality check approved, a pallet weighed, its day-end weights saved (`closed`). A quality check asked for or
+ * waiting for approval is "waiting". Nothing is locked by another part.
  */
 export function rcnReceiptStages(r: {
-  status: RcnReceiptStatus;
-  moistureChecks: { status: MoistureCheckStatus; decision: MoistureDecision }[];
+  quality: RcnQualityStatus;
   pallets: unknown[];
-  finalWeight: unknown | null;
-  acceptance: unknown | null;
+  closed: boolean;
 }): Record<RcnStageId, RcnStageState> {
-  const approved = r.moistureChecks.filter((c) => c.status === "approved").at(-1);
   const done: Record<RcnStageId, boolean> = {
     receipt: true,
-    moisture: approved?.decision === "ok",
+    moisture: r.quality === "ok",
     pallets: r.pallets.length > 0,
-    final_weight: Boolean(r.finalWeight),
-    acceptance: Boolean(r.acceptance),
+    final_weight: r.closed,
   };
-  const waiting = r.moistureChecks.some((c) => c.status === "submitted");
-  const states = Object.fromEntries(RCN_STAGES.map((s) => [s.id, done[s.id] ? "done" : s.id === "moisture" && waiting ? "waiting" : "todo"])) as Record<RcnStageId, RcnStageState>;
-  const next = RCN_STAGES.find((s) => states[s.id] === "todo");
-  if (next) states[next.id] = "current";
-  return states;
-}
-
-/** The stage to open first: the next job, or the one waiting for approval, or the last one once all are done. */
-export function openStage(stages: Record<RcnStageId, RcnStageState>): RcnStageId {
-  return RCN_STAGES.find((s) => stages[s.id] === "current" || stages[s.id] === "waiting")?.id ?? "acceptance";
+  const waiting = r.quality === "asked" || r.quality === "pending_approval";
+  return Object.fromEntries(RCN_STAGES.map((s) => [s.id, done[s.id] ? "done" : s.id === "moisture" && waiting ? "waiting" : "todo"])) as Record<RcnStageId, RcnStageState>;
 }

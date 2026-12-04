@@ -7,7 +7,7 @@
  *
  * Decision, Nov 2026 (both sides agreed): nobody weighs what goes into each of the 9 silos, only the total is known,
  * and the total is enough. So Intake and Calibration are one stage: a load's net − dust − voids (rcnWeighing.ts's
- * toSilosKg) goes into the silos as one total when production accepts it, and each production run's silo stock is
+ * toSilosKg) goes into the silos as one total when its final weight is saved, and each production run's silo stock is
  * tracked as its own total (Nov 2026: "each production run is different"), never one pool across runs.
  * The sizes stay for QC-2 samples, moves by hand and the cooking sheet, which do name a silo.
  */

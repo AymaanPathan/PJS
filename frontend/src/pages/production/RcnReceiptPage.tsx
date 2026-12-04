@@ -8,26 +8,26 @@ import { Pill } from "../../components/ui/Pill";
 import { ProgressBar } from "../../components/ui/ProgressBar";
 import { StatBlock } from "../../components/ui/StatBlock";
 import { StepNav, type StepItem } from "../../components/ui/StepNav";
-import { RcnReceiptStatusPill, formatKg } from "../../components/production/batchUi";
+import { RcnQualityPill, RcnReceiptStatusPill, formatKg } from "../../components/production/batchUi";
 import { MoistureCard } from "../../components/production/MoistureCard";
 import { WeighingCard } from "../../components/production/WeighingCard";
 import { SheetRef } from "../../components/ui/SheetRef";
-import { AcceptanceCard } from "../../components/production/AcceptanceCard";
-import { LOAD_STEPS, STEP_PILL, firstStepToDo, loadStepStates, stepSource, stepsDone, type LoadPermissions, type LoadStepId } from "../../components/production/loadSteps";
-import { useRcnReceipts } from "../../state/rcnReceipts";
+import { LOAD_STEPS, firstStepFor, loadStepStatuses, stepsDone, type LoadPermissions, type LoadStepId } from "../../components/production/loadSteps";
+import { useProductionLogs, useRcnReceipts } from "../../state/rcnReceipts";
+import { CollapsibleCard } from "../../components/ui/CollapsibleCard";
+import { ActivityLog } from "../../components/logs/ActivityLog";
 import { useProductionPermissions } from "../../state/AuthContext";
-import { weighingTotals } from "@anagroci/contract/domain/rcnWeighing";
 import { formatDate, formatDateTime } from "@anagroci/contract/domain/dateFormat";
 import type { RcnReceipt } from "@anagroci/contract/types/rcnReceipt";
 
 const isStep = (v: string | null): v is LoadStepId => LOAD_STEPS.some((s) => s.id === v);
 
 /**
- * One load (RCN receipt) on a page of its own, laid out like a truck's Reception page: where it came from and how far it
- * has got at the top, its kg at a glance, then its steps down the side and the picked step's form beside them. One step
- * per client Excel file, each saying which file it replaces (loadSteps.ts), so the page reads like the sheets the floor
- * already knows. Steps are recorded in any order, so every one can be opened; the marks only say where each stands. The
- * picked step is in the URL (?step=), so a link or a refresh lands on it.
+ * One load (RCN receipt) on a page of its own, laid out like a truck's Reception page: where it came from and where each
+ * team's step stands at the top, its kg at a glance, then its steps down the side and the picked step's form beside them.
+ * One step per client Excel file, each saying which file it replaces (loadSteps.ts). Three teams work on a load side by
+ * side (user, 30 Nov 2026), so every step can be opened at any time and each says on its own whose move it is. The page
+ * reads itself again on every live update, so one team sees another's step move. The picked step is in the URL (?step=).
  */
 export function RcnReceiptPage() {
   const { code = "", id = "" } = useParams();
@@ -40,24 +40,24 @@ export function RcnReceiptPage() {
     return <div className="p-10 text-warmstone-400 text-[13px]">{receipts.loading ? "Loading…" : receipts.error ?? `Load ${id} isn't in production run ${code}.`}</div>;
   }
 
-  // Once production accepts the load, its weighing and quality are closed; an Admin or the Warehouse Incharge corrects them (26 Nov 2026).
-  const open = !receipt.acceptance || perm.correctRecords;
+  // Every step stays open to its team: the final weight is saved again to correct it, and the silos follow (1 Dec 2026).
   const can: LoadPermissions = {
-    canReceive: perm.intake && open,
-    canEnterMoisture: perm.moistureCheck && open,
+    canReceive: perm.intake,
     canReview: perm.intake,
-    canAccept: perm.factory,
+    canEnterMoisture: perm.moistureCheck,
+    canWeigh: perm.weigh,
   };
   const onChanged = () => void receipts.refetch();
-  const states = loadStepStates(receipt);
+  const statuses = loadStepStatuses(receipt);
   const done = stepsDone(receipt);
   const asked = params.get("step");
-  const step: LoadStepId = isStep(asked) ? asked : firstStepToDo(receipt);
+  const step: LoadStepId = isStep(asked) ? asked : firstStepFor(receipt, can);
   const pick = (s: LoadStepId) => setParams((p) => { const next = new URLSearchParams(p); next.set("step", s); return next; }, { replace: true });
-  const next = LOAD_STEPS.find((s) => states[s.id] !== "done");
   const def = LOAD_STEPS.find((s) => s.id === step)!;
-  // Under each step, the Excel file it replaces; its mark says where it stands.
-  const steps: StepItem<LoadStepId>[] = LOAD_STEPS.map((s) => ({ id: s.id, label: s.label, state: states[s.id], sub: stepSource(s) }));
+  // Under each step, whose it is and where it stands; its mark says the same at a glance.
+  const steps: StepItem<LoadStepId>[] = LOAD_STEPS.map((s) => ({ id: s.id, label: s.label, state: statuses[s.id].state, sub: `${s.team} · ${statuses[s.id].label}` }));
+  const waits = LOAD_STEPS.filter((s) => statuses[s.id].waitsOn).map((s) => ({ step: s.label, who: statuses[s.id].waitsOn! }));
+  const productionBins = [...new Set(receipts.rows.flatMap((r) => r.pallets.map((p) => p.factoryBin)).filter(Boolean))].sort();
   const runHref = `/production/runs/${encodeURIComponent(code)}?stage=intake`;
 
   return (
@@ -76,9 +76,11 @@ export function RcnReceiptPage() {
             <p className="text-[11px] font-bold uppercase tracking-wider text-warmstone-500 mb-1.5">RCN receipt · Production run {code}</p>
             <h1 className="text-2xl font-bold tracking-tight text-warmstone-900 flex flex-wrap items-center gap-3">
               <span className="font-mono">{receipt.id}</span> <RcnReceiptStatusPill status={receipt.status} />
+              {/* The quality has its own status, beside the kg's: neither waits for the other (30 Nov 2026). */}
+              <span className="inline-flex items-center gap-1.5 text-[12px] font-semibold text-warmstone-500">Quality <RcnQualityPill quality={receipt.quality} /></span>
             </h1>
             <p className="text-[13px] text-warmstone-500 mt-1">
-              BTM {receipt.btmNo} · from <span className="font-mono">{receipt.binCode}</span> · {formatDate(receipt.date)}
+              BTM {receipt.btmNo} · from source bin <span className="font-mono">{receipt.binCode}</span> · {formatDate(receipt.date)}
             </p>
           </div>
           <div className="bg-warmstone-50 border border-warmstone-200 rounded-xl p-4 w-full lg:w-96">
@@ -86,11 +88,20 @@ export function RcnReceiptPage() {
               <p className="text-[11px] font-bold uppercase tracking-wider text-warmstone-500">Progress</p>
               <span className="text-[12px] font-semibold text-warmstone-700 tabular-nums">{done} of {LOAD_STEPS.length} steps</span>
             </div>
-            <p className="text-[13px] font-semibold text-warmstone-900 mb-2 flex items-center gap-1.5">
-              <span className="material-symbols-outlined text-[18px] text-brand-700">arrow_forward</span>
-              {next ? next.label : "Every step is done"}
-            </p>
             <ProgressBar value={done} max={LOAD_STEPS.length} label="Steps done" />
+            {/* Each team's move, side by side: no step waits for another (30 Nov 2026). */}
+            {waits.length === 0 ? (
+              <p className="mt-2 text-[13px] font-semibold text-warmstone-900">Every step is done.</p>
+            ) : (
+              <ul className="mt-2 space-y-1">
+                {waits.map((w) => (
+                  <li key={w.step} className="flex items-start gap-1.5 text-[12px] text-warmstone-700">
+                    <span aria-hidden="true" className="material-symbols-outlined text-[16px] text-ambernut-700">schedule</span>
+                    <span><span className="font-semibold text-warmstone-900">{w.step}:</span> {w.who}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
           </div>
         </div>
       </Card>
@@ -109,7 +120,7 @@ export function RcnReceiptPage() {
                 <CardTitle>{def.label}</CardTitle>
                 <p className="text-[12px] text-warmstone-500 mt-0.5">{def.hint}</p>
               </div>
-              <Pill tone={STEP_PILL[states[step]].tone} label={STEP_PILL[states[step]].label} />
+              <Pill tone={statuses[step].tone} label={statuses[step].label} />
             </div>
             <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
               <LoadBins receipt={receipt} />
@@ -118,52 +129,69 @@ export function RcnReceiptPage() {
           </div>
           <div className="p-5">
             {step === "receipt" && <RegisterRow receipt={receipt} runHref={runHref} canEdit={can.canReceive} onChanged={onChanged} />}
-            {step === "moisture" && <MoistureCard receipt={receipt} canEnter={can.canEnterMoisture} canReview={can.canReview} direct={can.canReview} onChanged={onChanged} />}
-            {step === "weighing" && <WeighingCard receipt={receipt} canEdit={can.canReceive} onChanged={onChanged} />}
-            {step === "acceptance" && <AcceptanceCard receipt={receipt} canAccept={can.canAccept} onChanged={onChanged} />}
+            {step === "moisture" && <MoistureCard receipt={receipt} canAsk={can.canReview} canEnter={can.canEnterMoisture} direct={perm.isAdmin} onChanged={onChanged} />}
+            {step === "weighing" && <WeighingCard receipt={receipt} canEdit={can.canWeigh} productionBins={productionBins} onChanged={onChanged} />}
           </div>
         </Card>
       </div>
+
+      {perm.readLogs && <LoadHistory loadId={receipt.id} />}
     </div>
   );
 }
 
 /**
- * The load's kg at a glance, as the tally's totals box gives them; a net only once the final weight closes the weighing.
- * "To silos" is what goes in on production's acceptance, shown in green once it has.
+ * The load's own history, as a truck's History tab on Reception: every saved change to it — its record, quality checks,
+ * pallets and final weight — newest first, with who made it and how. Production's log narrowed to this load.
+ */
+function LoadHistory({ loadId }: { loadId: string }) {
+  const log = useProductionLogs("", "", loadId);
+  return (
+    <CollapsibleCard title="History" meta={log.loading ? undefined : `${log.rows.length} change${log.rows.length === 1 ? "" : "s"}`}>
+      <ActivityLog other={log.rows} loading={log.loading} error={log.error} emptyHint="Every saved change to this load shows here, with who made it and when." />
+    </CollapsibleCard>
+  );
+}
+
+/**
+ * The load's kg at a glance, as the tally's totals box gives them; a net only once its empty pallets are known (its production
+ * bins' day-end weights). The net then leaves the warehouse bin and is in the production bin, shown in green; a load with its
+ * own final weight (before 1 Dec 2026, or the tally sheet) went straight into the silos at net − dust − voids.
  */
 function LoadFigures({ receipt }: { receipt: RcnReceipt }) {
-  const t = weighingTotals(receipt.pallets, receipt.finalWeight ?? { emptyPallets: [] });
-  const closed = Boolean(receipt.finalWeight);
-  const inSilos = Boolean(receipt.acceptance);
+  const t = receipt.weighing;
+  const closed = t.closed;
+  const own = t.source === "load";
   return (
     <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-5 gap-4">
       <StatBlock icon="pallet" label="Pallets" value={String(t.pallets)} sub={`${t.bags.toLocaleString("en-US")} bags`} />
       <StatBlock icon="scale" label="Gross" value={t.pallets ? formatKg(t.grossKg) : "-"} />
-      <StatBlock icon="remove" label="Pallets + bags" value={closed ? formatKg(t.bagsKg + t.palletKg) : "-"} sub={closed ? undefined : "after the final weight"} />
-      <StatBlock icon="inventory_2" label="Net received" value={closed ? formatKg(t.netKg) : "-"} />
-      <StatBlock icon="move_down" label={inSilos ? "In the silos" : "To silos"} value={closed ? formatKg(t.toSilosKg) : "-"} sub={closed ? `dust ${formatKg(t.dustKg)} · voids ${formatKg(t.voidsKg)}${inSilos ? "" : " · once production accepts"}` : undefined} tone={inSilos ? "success" : "default"} />
+      <StatBlock icon="remove" label="Pallets + bags" value={closed ? formatKg(t.bagsKg + t.palletKg) : "-"} sub={closed ? undefined : "after the day-end weights"} />
+      <StatBlock icon="inventory_2" label="Net received" value={closed ? formatKg(t.netKg) : "-"} sub={closed ? "out of the warehouse bin" : undefined} />
+      {own
+        ? <StatBlock icon="move_down" label="In the silos" value={formatKg(t.toSilosKg)} sub={`dust ${formatKg(t.dustKg)} · voids ${formatKg(t.voidsKg)}`} tone="success" />
+        : <StatBlock icon="move_down" label="In the production bin" value={closed ? formatKg(t.netKg) : "-"} sub={closed ? [...new Set(receipt.pallets.map((p) => p.factoryBin))].join(", ") : "after the day-end weights"} tone={closed ? "success" : "default"} />}
     </div>
   );
 }
 
 /**
- * Which bin this load is worked from, repeated on every step so nobody has to scroll back up to check it. The factory
- * bin only exists once pallets are weighed (the tally sheet's "Bin No" per pallet), so until then it isn't shown.
+ * Which bins this load is worked between, repeated on every step so nobody has to scroll back up to check: the source bin
+ * it came from (the warehouse bin, the tally sheet's "Source BIN") and the production bin its pallets went into (its "Bin
+ * No"). The production bin only exists once pallets are weighed, so until then it says so.
  */
 function LoadBins({ receipt }: { receipt: RcnReceipt }) {
-  const factoryBins = [...new Set(receipt.pallets.map((p) => p.factoryBin).filter(Boolean))];
+  const productionBins = [...new Set(receipt.pallets.map((p) => p.factoryBin).filter(Boolean))];
   return (
-    <p className="inline-flex items-center gap-1.5 rounded-full border border-brand-200 bg-brand-50 px-3 py-1 text-[12px] text-brand-800">
+    <p className="inline-flex flex-wrap items-center gap-1.5 rounded-full border border-brand-200 bg-brand-50 px-3 py-1 text-[12px] text-brand-800">
       <span className="material-symbols-outlined text-[16px]">inventory_2</span>
-      <span className="font-semibold">Bin</span>
+      <span className="font-semibold">Source bin</span>
       <span className="font-mono font-semibold">{receipt.binCode}</span>
-      {factoryBins.length > 0 && (
-        <>
-          <span className="material-symbols-outlined text-[16px]">arrow_forward</span>
-          <span className="font-mono font-semibold">{factoryBins.join(", ")}</span>
-        </>
-      )}
+      <span className="material-symbols-outlined text-[16px]">arrow_forward</span>
+      <span className="font-semibold">Production bin</span>
+      {productionBins.length > 0
+        ? <span className="font-mono font-semibold">{productionBins.join(", ")}</span>
+        : <span>given at weighing</span>}
     </p>
   );
 }
@@ -172,12 +200,12 @@ const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "
 
 /**
  * The receipt step: the load as its row in the client's "1. RCN Receipts" register, in the register's columns and words
- * (Date, Month, Year, Crop Year, BTM No, Source Bin No, BIN No, Received Gross Qty, Pallets+Bags Wt, Net Weight). The kg
+ * (Date, Month, Year, Crop Year, BTM No, Source Bin No, BIN No (the production bin), Received Gross Qty, Pallets+Bags Wt, Net Weight). The kg
  * are worked out from the weighing; the crop year is the one value typed here.
  */
 function RegisterRow({ receipt, runHref, canEdit, onChanged }: { receipt: RcnReceipt; runHref: string; canEdit: boolean; onChanged: () => void }) {
-  const t = weighingTotals(receipt.pallets, receipt.finalWeight ?? { emptyPallets: [] });
-  const closed = Boolean(receipt.finalWeight);
+  const t = receipt.weighing;
+  const closed = t.closed;
   const factoryBins = [...new Set(receipt.pallets.map((p) => p.factoryBin))];
   const cells: [string, ReactNode][] = [
     ["Date", formatDate(receipt.date)],
@@ -186,7 +214,7 @@ function RegisterRow({ receipt, runHref, canEdit, onChanged }: { receipt: RcnRec
     ["Crop Year", <CropYear key="crop" receipt={receipt} canEdit={canEdit} onChanged={onChanged} />],
     ["BTM No", receipt.btmNo],
     ["Source Bin No", <span key="src" className="font-mono">{receipt.binCode}</span>],
-    ["BIN No", factoryBins.length ? <span key="bin" className="font-mono">{factoryBins.join(", ")}</span> : "-"],
+    ["Production Bin No", factoryBins.length ? <span key="bin" className="font-mono">{factoryBins.join(", ")}</span> : "-"],
     ["Received Gross Qty (kgs)", t.pallets ? formatKg(t.grossKg) : "-"],
     ["Pallets+Bags Wt (kgs)", closed ? formatKg(t.bagsKg + t.palletKg) : "-"],
     ["Net Weight (kgs)", closed ? formatKg(t.netKg) : "-"],
