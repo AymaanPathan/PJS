@@ -8,10 +8,11 @@ import type { Prisma } from "@prisma/client";
 import type { Role } from "@anagroci/contract/data/roles";
 import { isIsoDate, todayIso } from "@anagroci/contract/domain/dateFormat";
 import {
-  CUT_TEST_GRAMS, btmNoProblem, rcnFutureLimit, cropYearError, moistureCheckError, moistureCheckRefusal, moistureKor, rcnQualityStatus,
-  rcnReceiptStatus, type CutTestGram, type MoistureCheckStatus, type MoistureDecision,
+  CUT_TEST_GRAMS, btmNoProblem, isRcnCheckPoint, rcnFutureLimit, cropYearError, moistureCheckError, moistureCheckRefusal, moistureKor, rcnQualityStatus,
+  rcnReceiptStatus, type CutTestGram, type RcnCheckPoint, type MoistureCheckStatus, type MoistureDecision,
 } from "@anagroci/contract/domain/rcnReceipt";
-import type { MoistureCheck, MoistureCheckInput, RcnFinalWeight, RcnReceipt, RcnReceiptInput } from "@anagroci/contract/types/rcnReceipt";
+import type { MoistureCheck, MoistureCheckInput, RcnFinalWeight, RcnIssue, RcnReceipt, RcnReceiptInput } from "@anagroci/contract/types/rcnReceipt";
+import { RCN_ISSUE_FIELDS, rcnIssueFigures, type RcnIssueValues } from "@anagroci/contract/domain/rcnIssue";
 import { SILO_SIZE_KEYS, type SizeValues } from "@anagroci/contract/domain/calibration";
 import { prisma } from "../../db.js";
 import { ValidationError } from "../../domain/validation.js";
@@ -19,7 +20,7 @@ import { nextRcnReceiptId } from "../ids.js";
 import { runLabel, runWhere } from "./batches.js";
 import { loadWeighings, type LoadWeighing } from "@anagroci/contract/domain/dayEndWeights";
 import { loadWeighingsOf } from "./productionBins.js";
-import { liveLoadRequests, settleLoadRequest } from "../qualityRequests.js";
+import { liveLoadRequests, settleLoadRequest, type LoadAsks } from "../qualityRequests.js";
 
 const INCLUDE = {
   createdBy: { select: { displayName: true } },
@@ -30,6 +31,7 @@ const INCLUDE = {
   pallets: { include: { weighedBy: { select: { displayName: true } } }, orderBy: { id: "asc" } },
   emptyPallets: { orderBy: { id: "asc" } },
   finalisedBy: { select: { displayName: true } },
+  issue: { include: { savedBy: { select: { displayName: true } } } },
 } satisfies Prisma.RcnReceiptInclude;
 
 export type Row = Prisma.RcnReceiptGetPayload<{ include: typeof INCLUDE }>;
@@ -42,6 +44,7 @@ function checkView(c: CheckRow): MoistureCheck {
   for (const [key] of CUT_TEST_GRAMS) if (c[key] !== null) grams[key] = c[key];
   return {
     id: c.id,
+    point: c.point as RcnCheckPoint,
     moisture: c.moisture,
     nutCount: c.nutCount,
     sampleG: c.sampleG ?? "",
@@ -55,6 +58,14 @@ function checkView(c: CheckRow): MoistureCheck {
     reviewedAt: c.reviewedAt?.toISOString() ?? null,
     rejectReason: c.rejectReason,
   };
+}
+
+/** The warehouse's issue as typed, with the sheet's worked-out columns (contract domain/rcnIssue.ts). */
+function issueView(r: Row): RcnIssue | null {
+  const i = r.issue;
+  if (!i) return null;
+  const values = Object.fromEntries(RCN_ISSUE_FIELDS.map((f) => [f, i[f] ?? ""])) as unknown as RcnIssueValues;
+  return { ...values, ...rcnIssueFigures(values), savedBy: i.savedBy.displayName, savedAt: i.savedAt.toISOString() };
 }
 
 function finalWeightView(r: Row): RcnFinalWeight | null {
@@ -76,8 +87,6 @@ export function runSizes(run: Record<`kg${SiloSizeKey}`, string | null>): SizeVa
 }
 type SiloSizeKey = (typeof SILO_SIZE_KEYS)[number];
 
-/** The warehouse's live ask to the QFS Officer for a load's quality check, as the view carries it. */
-type Ask = RcnReceipt["qualityRequest"];
 
 /** The load's facts as the kg rules read them (contract domain/dayEndWeights.ts). */
 const factsOf = (r: Row) => ({
@@ -90,8 +99,10 @@ const factsOf = (r: Row) => ({
  * `weighing` its kg, worked out with the other loads of its day (loadWeighingsOf). Without one, the load is read on its own:
  * right for its own final weight and its pallets, not for a share of a day-end.
  */
-export function toView(r: Row, ask: Ask = null, weighing?: LoadWeighing): RcnReceipt {
-  const moistureChecks = r.moistureChecks.map(checkView);
+export function toView(r: Row, asks: LoadAsks = { intake: null, issue: null }, weighing?: LoadWeighing): RcnReceipt {
+  const checks = r.moistureChecks.map(checkView);
+  const moistureChecks = checks.filter((c) => c.point === "intake");
+  const issueChecks = checks.filter((c) => c.point === "issue");
   const w = weighing ?? loadWeighings([factsOf(r)], []).get(r.id)!;
   return {
     id: r.id,
@@ -100,10 +111,14 @@ export function toView(r: Row, ask: Ask = null, weighing?: LoadWeighing): RcnRec
     cropYear: r.cropYear,
     btmNo: r.btmNo,
     binCode: r.binCode,
+    issue: issueView(r),
     status: rcnReceiptStatus({ pallets: r.pallets.length, finalised: w.closed }),
-    quality: rcnQualityStatus(moistureChecks, ask !== null),
-    qualityRequest: ask,
+    quality: rcnQualityStatus(moistureChecks, asks.intake !== null),
+    qualityRequest: asks.intake,
     moistureChecks,
+    issueChecks,
+    issueQuality: rcnQualityStatus(issueChecks, asks.issue !== null),
+    issueQualityRequest: asks.issue,
     pallets: r.pallets.map((p, i) => ({
       id: p.id,
       no: i + 1,
@@ -129,13 +144,13 @@ export async function listRcnReceipts(site: string, batchCode?: string): Promise
     orderBy: [{ date: "desc" }, { id: "desc" }],
   });
   const [asks, weighings] = await Promise.all([liveLoadRequests(prisma, rows.map((r) => r.id)), loadWeighingsOf(prisma, rows.map((r) => r.batchCode))]);
-  return rows.map((r) => toView(r, asks.get(r.id) ?? null, weighings.get(r.id)));
+  return rows.map((r) => toView(r, asks.get(r.id), weighings.get(r.id)));
 }
 
 /** A load as it stands after a change, its live ask and its kg read with it (inside the change's transaction when given one). */
 export async function loadView(row: Row, db: Prisma.TransactionClient | typeof prisma = prisma): Promise<RcnReceipt> {
   const [asks, weighings] = await Promise.all([liveLoadRequests(db, [row.id]), loadWeighingsOf(db, [row.batchCode])]);
-  return toView(row, asks.get(row.id) ?? null, weighings.get(row.id));
+  return toView(row, asks.get(row.id), weighings.get(row.id));
 }
 
 /**
@@ -220,19 +235,23 @@ export async function submitMoistureCheckIn(
   /** approved: saved as approved whoever saves it (a production workbook upload, which needs no approval). */
   opts: { approved?: boolean } = {},
 ): Promise<Row> {
+  const point = (input.point ?? "intake").trim() || "intake";
+  if (!isRcnCheckPoint(point)) throw new ValidationError("Say whether the check is at intake or at issue.");
   const values = { ...input, sampleG: blankToNull(input.sampleG) ?? undefined };
-  const problem = moistureCheckError(values);
+  const problem = moistureCheckError(values, point);
   if (problem) throw new ValidationError(problem);
 
   const receipt = await receiptAt(tx, site, receiptId);
   const direct = opts.approved || actor.role === "admin";
-  const refusal = moistureCheckRefusal((await loadView(receipt, tx)).quality, !direct);
+  const view = await loadView(receipt, tx);
+  const refusal = moistureCheckRefusal(point === "issue" ? view.issueQuality : view.quality, !direct);
   if (refusal) throw new ValidationError(`${receipt.id}: ${refusal}`);
 
   const grams = Object.fromEntries(CUT_TEST_GRAMS.map(([key]) => [key, blankToNull(input[key])]));
   await tx.rcnMoistureCheck.create({
     data: {
       rcnReceiptId: receipt.id,
+      point,
       moisture: input.moisture!.trim(),
       nutCount: input.nutCount!.trim(),
       sampleG: Object.values(grams).some((g) => g !== null) ? blankToNull(input.sampleG) : null,
@@ -244,7 +263,7 @@ export async function submitMoistureCheckIn(
     },
   });
   // An Admin's own check, or an uploaded one, is the quality the ask was waiting for.
-  if (direct) await settleLoadRequest(tx, receipt.id);
+  if (direct) await settleLoadRequest(tx, receipt.id, point);
   return receiptAt(tx, site, receipt.id);
 }
 
@@ -264,7 +283,7 @@ export async function reviewMoistureCheck(site: string, actorId: string, checkId
       where: { id: check.id },
       data: { status: approve ? "approved" : "rejected", reviewedById: actorId, reviewedAt: new Date(), rejectReason: approve ? null : rejectReason },
     });
-    if (approve) await settleLoadRequest(tx, check.rcnReceiptId);
+    if (approve) await settleLoadRequest(tx, check.rcnReceiptId, check.point as RcnCheckPoint);
     return loadView(await receiptAt(tx, site, check.rcnReceiptId), tx);
   });
 }

@@ -138,7 +138,7 @@ export function QualityChecksPage() {
  */
 function openOf(link: QualityCheckLink, siteSlug: string, editsDirectly: boolean): { href: string; label: string } | null {
   if (link.kind === "receipt") return { href: `/${siteSlug}/receipts/${encodeURIComponent(link.receiptId)}`, label: "Open the truck" };
-  if (link.kind === "load") return { href: `/production/runs/${encodeURIComponent(link.runCode)}/loads/${encodeURIComponent(link.loadId)}?step=moisture`, label: "Open the load" };
+  if (link.kind === "load") return { href: `/production/runs/${encodeURIComponent(link.runCode)}/loads/${encodeURIComponent(link.loadId)}?step=${link.point === "issue" ? "issue" : "moisture"}`, label: "Open the load" };
   if (link.kind === "run") return link.loadId
     ? { href: `/production/runs/${encodeURIComponent(link.runCode)}/loads/${encodeURIComponent(link.loadId)}`, label: "Open the load" }
     : { href: `/production/runs/${encodeURIComponent(link.runCode)}?stage=${encodeURIComponent(link.stage)}`, label: "Open the run" };
@@ -204,7 +204,7 @@ function CheckRow({ item, siteSlug, canTake, canApprove, open, onOpen, onSent }:
       )}
       {open && item.link.kind === "load" && (
         <div className="rounded-xl border border-brand-200 bg-brand-50/40 p-4">
-          <MoistureCheckForm receiptId={item.link.loadId} direct={canTake && canApprove} onSaved={onSent} onCancel={onOpen} />
+          <MoistureCheckForm receiptId={item.link.loadId} point={item.link.point} direct={canTake && canApprove} onSaved={onSent} onCancel={onOpen} />
         </div>
       )}
     </div>

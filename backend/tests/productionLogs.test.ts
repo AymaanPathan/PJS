@@ -106,7 +106,7 @@ describe("production's log", () => {
     expect(log.every((r) => r.area === "Production")).toBe(true);
     expect(log).toContainEqual(expect.objectContaining({ entity: "RcnPallet", fieldLabel: "Gross weight (kg)", newValue: "2300", by: "plog pi" }));
     expect(log).toContainEqual(expect.objectContaining({ entity: "DayEndWeight", fieldLabel: "Dust (kg)", newValue: "4" }));
-    expect(log).toContainEqual(expect.objectContaining({ entity: "ProductionBinTakeOut", fieldLabel: "Kg taken out", newValue: "2000" }));
+    expect(log).toContainEqual(expect.objectContaining({ entity: "ProductionBinTakeOut", fieldLabel: "Kg sent to silos", newValue: "2000" }));
     expect(log).toContainEqual(expect.objectContaining({ entity: "RcnMoistureCheck", fieldLabel: "Moisture (%)", newValue: "9", by: "plog qfs" }));
   });
 

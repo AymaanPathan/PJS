@@ -243,21 +243,47 @@ export interface MoistureFormValues extends GramValues {
 export type MoistureField = "moisture" | "nutCount" | "sampleG" | CutTestGram | "decision";
 
 /**
- * The quality check's numbers. Hard limits are only what can't be: over 100 % moisture, part of a nut, a part heavier than
- * the 1,000 g sample. The usual range of each comes from the client's "2. Input RCN Quality report" (data/fieldRanges.ts,
- * 113 loads); outside it only warns (Nov 2026: "all values can be saved, just warn the user").
+ * Where a load's quality is checked (4 Dec 2026, user): at intake, when production takes it (the client's "2. Input RCN Quality
+ * report"), and at issue, when the warehouse gives it (the quality columns of its "Factory Warehouse RCN Transfer to Production
+ * Report"). The two sheets' readings differ on all 104 BTMs both have, so they are two checks, each asked for, taken by the
+ * QFS Officer and approved on its own. The issue check is built before the client confirms it (remove it if they say no).
  */
-export const MOISTURE_NUMBER_RULES: Record<Exclude<MoistureField, "decision" | "sampleG">, NumberRule> = {
-  moisture: { min: 0, max: 100, unit: "%", usual: U.intakeMoisture },
-  nutCount: { integer: true, positive: true, unit: "nuts per kg", usual: U.intakeNutCount },
-  gkG: { min: 0, max: 1000, unit: "g", usual: U.intakeGkG },
-  spotG: { min: 0, max: 1000, unit: "g", usual: U.intakeSpotG },
-  immatureG: { min: 0, max: 1000, unit: "g", usual: U.intakeImmatureG },
-  oilG: { min: 0, max: 1000, unit: "g", usual: U.intakeOilG },
-  rejectionG: { min: 0, max: 1000, unit: "g", usual: U.intakeRejectionG },
-  voidsG: { min: 0, max: 1000, unit: "g", usual: U.intakeVoidsG },
-  shellG: { min: 0, max: 1000, unit: "g", usual: U.intakeShellG },
-  fruitWasteG: { min: 0, max: 1000, unit: "g", usual: U.intakeFruitWasteG },
+export const RCN_CHECK_POINTS = ["intake", "issue"] as const;
+export type RcnCheckPoint = (typeof RCN_CHECK_POINTS)[number];
+export const isRcnCheckPoint = (p: unknown): p is RcnCheckPoint => RCN_CHECK_POINTS.includes(p as RcnCheckPoint);
+export const RCN_CHECK_POINT_LABELS: Record<RcnCheckPoint, string> = { intake: "Quality check at intake", issue: "Quality check at issue" };
+
+/** A load's checks, quality and live ask at one point, as its view carries them (intake: the fields it always had). */
+export function qualityAt<C, A>(
+  r: { moistureChecks: C[]; quality: RcnQualityStatus; qualityRequest: A; issueChecks: C[]; issueQuality: RcnQualityStatus; issueQualityRequest: A },
+  point: RcnCheckPoint,
+): { checks: C[]; quality: RcnQualityStatus; request: A } {
+  return point === "issue"
+    ? { checks: r.issueChecks, quality: r.issueQuality, request: r.issueQualityRequest }
+    : { checks: r.moistureChecks, quality: r.quality, request: r.qualityRequest };
+}
+
+/**
+ * The quality check's numbers. Hard limits are only what can't be: over 100 % moisture, part of a nut, a part heavier than
+ * the 1,000 g sample. The usual range of each is its own sheet's (data/fieldRanges.ts): at intake the "2. Input RCN Quality
+ * report" (113 loads), at issue the transfer-to-production report (124 loads, which has no fruit waste: the intake range
+ * stands). Outside it only warns (Nov 2026: "all values can be saved, just warn the user").
+ */
+type NumberField = Exclude<MoistureField, "decision" | "sampleG">;
+const gramRule = (usual: NumberRule["usual"]): NumberRule => ({ min: 0, max: 1000, unit: "g", usual });
+export const MOISTURE_NUMBER_RULES: Record<RcnCheckPoint, Record<NumberField, NumberRule>> = {
+  intake: {
+    moisture: { min: 0, max: 100, unit: "%", usual: U.intakeMoisture },
+    nutCount: { integer: true, positive: true, unit: "nuts per kg", usual: U.intakeNutCount },
+    gkG: gramRule(U.intakeGkG), spotG: gramRule(U.intakeSpotG), immatureG: gramRule(U.intakeImmatureG), oilG: gramRule(U.intakeOilG),
+    rejectionG: gramRule(U.intakeRejectionG), voidsG: gramRule(U.intakeVoidsG), shellG: gramRule(U.intakeShellG), fruitWasteG: gramRule(U.intakeFruitWasteG),
+  },
+  issue: {
+    moisture: { min: 0, max: 100, unit: "%", usual: U.issueMoisture },
+    nutCount: { integer: true, positive: true, unit: "nuts per kg", usual: U.issueNutCount },
+    gkG: gramRule(U.issueGkG), spotG: gramRule(U.issueSpotG), immatureG: gramRule(U.issueImmatureG), oilG: gramRule(U.issueOilG),
+    rejectionG: gramRule(U.issueRejectionG), voidsG: gramRule(U.issueVoidsG), shellG: gramRule(U.issueShellG), fruitWasteG: gramRule(U.intakeFruitWasteG),
+  },
 };
 
 const MOISTURE_NAMES: Record<MoistureField, string> = {
@@ -269,9 +295,9 @@ const MOISTURE_NAMES: Record<MoistureField, string> = {
  * What is wrong with each value of a quality check, by field: hard (never saved) or soft (a warning). Moisture, nut count and
  * the result are required; the cut test is optional, but grams need the sample they were cut from.
  */
-export function moistureCheckProblems(v: MoistureFormValues): Partial<Record<MoistureField, FieldProblem>> {
+export function moistureCheckProblems(v: MoistureFormValues, point: RcnCheckPoint = "intake"): Partial<Record<MoistureField, FieldProblem>> {
   const out: Partial<Record<MoistureField, FieldProblem>> = {};
-  for (const [key, rule] of Object.entries(MOISTURE_NUMBER_RULES) as [keyof typeof MOISTURE_NUMBER_RULES, NumberRule][]) {
+  for (const [key, rule] of Object.entries(MOISTURE_NUMBER_RULES[point]) as [NumberField, NumberRule][]) {
     const raw = (v[key] ?? "").trim();
     if (!raw) {
       if (key === "moisture" || key === "nutCount") out[key] = hard(`Enter the ${MOISTURE_NAMES[key].toLowerCase()}.`);
@@ -296,8 +322,8 @@ export function moistureCheckProblems(v: MoistureFormValues): Partial<Record<Moi
 }
 
 /** The first problem that keeps a quality check from being saved, or null. Values are kept exactly as typed. */
-export function moistureCheckError(v: MoistureFormValues): string | null {
-  return Object.values(moistureCheckProblems(v)).find((p) => p && !p.soft)?.message ?? null;
+export function moistureCheckError(v: MoistureFormValues, point: RcnCheckPoint = "intake"): string | null {
+  return Object.values(moistureCheckProblems(v, point)).find((p) => p && !p.soft)?.message ?? null;
 }
 
 const sameBtm = (a: string, b: string) => a.trim().toUpperCase() === b.trim().toUpperCase();

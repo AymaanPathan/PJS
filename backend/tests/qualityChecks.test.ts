@@ -21,6 +21,7 @@ const ROUTES: Record<QualitySection, [method: string, path: string][]> = {
   unit_reception: [["GET", "/api/receipts/REC-X"], ["POST", "/api/receipts/REC-X/submissions"]],
   drying: [["POST", "/api/quality-submissions"]],
   transfer_lot: [["POST", "/api/quality-submissions"]],
+  production_issue: [["GET", "/api/production/rcn-receipts"], ["POST", "/api/production/rcn-receipts/RR-1/moisture-checks"]],
   production_intake: [["GET", "/api/production/rcn-receipts"], ["POST", "/api/production/rcn-receipts/RR-1/moisture-checks"]],
   production: [
     ["GET", "/api/production/batches/RUN-1/calibration"], ["GET", "/api/production/batches/RUN-1/lots"],

@@ -68,7 +68,7 @@ describe("pallet form", () => {
     expect(palletError({ ...ok, factoryBin: " " })).toMatch(/production bin/);
     expect(palletError({ ...ok, factoryBin: "ANA 10" })).toMatch(/Letters, numbers/);
     // Typed on the scale now: a blank is asked for, like the gross weight and the bags.
-    expect(palletError({ ...ok, bagsKg: "" })).toMatch(/Enter the bags weight/);
+    expect(palletError({ ...ok, bagsKg: "" })).toMatch(/Enter the total bags weight/);
     expect(palletError({ ...ok, bagsKg: "-2" })).toMatch(/can't be negative/);
     expect(palletError({ ...ok, bagsKg: "0" })).toMatch(/more than 0/);
   });

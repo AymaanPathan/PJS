@@ -18,7 +18,7 @@ describe("the quality sections", () => {
 
   it("gives a Unit warehouse its own checks and the factory's to the Central one", () => {
     expect(sectionsAt("UNIT")).toEqual(["reception", "drying", "transfer_lot"]);
-    expect(sectionsAt("CENTRAL")).toEqual(["reception", "unit_reception", "drying", "production_intake", "production"]);
+    expect(sectionsAt("CENTRAL")).toEqual(["reception", "unit_reception", "drying", "production_issue", "production_intake", "production"]);
     expect(sectionsAt(null)).toEqual([]);
   });
 

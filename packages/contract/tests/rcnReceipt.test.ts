@@ -2,7 +2,7 @@ import { describe, it, expect } from "vitest";
 import { formatRcnReceiptId, parseSiteId } from "../src/domain/ids";
 import { batchStatus } from "../src/domain/productionBatch";
 import {
-  askQualityProblem, btmNoProblem, cropYearError, cropYearProblem, moistureCheckError, moistureCheckProblems, moistureCheckRefusal, moistureKor,
+  askQualityProblem, btmNoProblem, qualityAt, cropYearError, cropYearProblem, moistureCheckError, moistureCheckProblems, moistureCheckRefusal, moistureKor,
   qualityFigures, rcnDateProblem, rcnFutureLimit, rcnQualityStatus, rcnReceiptStages, sameBtmAndBin,
 } from "../src/domain/rcnReceipt";
 
@@ -111,6 +111,16 @@ describe("moisture check form", () => {
   it("finds nothing to say about a real row of the quality report", () => {
     expect(moistureCheckProblems(btm1001)).toEqual({});
   });
+
+  // 4 Dec 2026: the check at issue is judged against its own sheet (the transfer-to-production report), not the intake one.
+  it("at issue, takes the transfer report's usual ranges, and the real row of that sheet saves without a word", () => {
+    // The transfer report's first row, BTM 1001 at issue: moisture 8.9, nut count 172, GK 230, immature 16, spotted 13…
+    const issue1001 = { moisture: "8.9", nutCount: "172", sampleG: "1000", gkG: "230", immatureG: "16", spotG: "13", rejectionG: "20", oilG: "0", voidsG: "25", shellG: "690", decision: "ok" };
+    expect(moistureCheckProblems(issue1001, "issue")).toEqual({});
+    // 10.8 % is usual at issue (up to 11 %) but above the intake sheet's 10.5 %.
+    expect(moistureCheckProblems({ ...issue1001, moisture: "10.8" }, "issue").moisture).toBeUndefined();
+    expect(moistureCheckProblems({ ...issue1001, moisture: "10.8" }, "intake").moisture?.soft).toBe(true);
+  });
 });
 
 describe("a load's slip", () => {
@@ -181,5 +191,13 @@ describe("an RCN receipt's stages, each on its own (30 Nov 2026)", () => {
     expect(r({ quality: "asked" }).moisture).toBe("waiting");
     expect(r({ quality: "pending_approval" }).moisture).toBe("waiting");
     expect(r({ quality: "on_hold", pallets: 1 }).moisture).toBe("todo");
+  });
+});
+
+describe("a load's quality at intake and at issue (4 Dec 2026)", () => {
+  it("reads each point's own checks, quality and ask", () => {
+    const r = { moistureChecks: ["intake check"], quality: "ok" as const, qualityRequest: null, issueChecks: [], issueQuality: "asked" as const, issueQualityRequest: { id: 7 } };
+    expect(qualityAt(r, "intake")).toEqual({ checks: ["intake check"], quality: "ok", request: null });
+    expect(qualityAt(r, "issue")).toEqual({ checks: [], quality: "asked", request: { id: 7 } });
   });
 });

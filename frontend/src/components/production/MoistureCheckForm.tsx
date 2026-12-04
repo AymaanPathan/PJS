@@ -3,7 +3,7 @@ import { Button } from "../ui/Button";
 import { Field, Input, ProblemText } from "../ui/Input";
 import { api, ApiError } from "../../repository/api";
 import {
-  DEFAULT_SAMPLE_G, moistureCheckProblems, qualityFigures, type MoistureDecision, type MoistureField,
+  DEFAULT_SAMPLE_G, moistureCheckProblems, qualityFigures, type RcnCheckPoint, type MoistureDecision, type MoistureField,
 } from "@anagroci/contract/domain/rcnReceipt";
 import type { MoistureCheckInput } from "@anagroci/contract/types/rcnReceipt";
 
@@ -51,8 +51,10 @@ export function FiguresRow({ values }: { values: Parameters<typeof qualityFigure
  * value is checked as it is typed, with the contract's rules (moistureCheckProblems): a warning (amber) still saves, only a
  * value that can't be right (red) holds the form back, and the server refuses the same.
  */
-export function MoistureCheckForm({ receiptId, direct, onSaved, onCancel }: {
+export function MoistureCheckForm({ receiptId, point = "intake", direct, onSaved, onCancel }: {
   receiptId: string;
+  /** At intake (the default) or at issue: its own usual ranges, and saved as that point's check. */
+  point?: RcnCheckPoint;
   /** An Admin's own check applies at once; the QFS Officer's waits for the Warehouse Incharge. */
   direct: boolean;
   onSaved: () => void;
@@ -63,7 +65,7 @@ export function MoistureCheckForm({ receiptId, direct, onSaved, onCancel }: {
   const [tried, setTried] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const problems = moistureCheckProblems(v);
+  const problems = moistureCheckProblems(v, point);
   // A typed value is judged as it is typed; a blank required one says "enter …" only once the person has left it, or tried to send.
   const shown = (k: MoistureField) => (tried || touched[k] || (v[k as keyof MoistureCheckInput] ?? "").trim() ? problems[k] : undefined);
   const set = (key: keyof MoistureCheckInput) => (e: { target: { value: string } }) => setV((p) => ({ ...p, [key]: e.target.value }));
@@ -76,7 +78,7 @@ export function MoistureCheckForm({ receiptId, direct, onSaved, onCancel }: {
     setSaving(true);
     setError(null);
     try {
-      await api.submitMoistureCheck(receiptId, v);
+      await api.submitMoistureCheck(receiptId, { ...v, point });
       onSaved();
     } catch (err) {
       setError(err instanceof ApiError ? err.message : String(err));

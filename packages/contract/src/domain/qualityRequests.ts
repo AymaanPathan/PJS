@@ -20,7 +20,12 @@
  * is the load's own moisture check (RcnMoistureCheck), approved by the Warehouse Incharge; approving it, or an Admin entering
  * one, ends the request. A rejected check leaves it open: it is the QFS Officer's to take again.
  */
-export const QUALITY_REQUEST_KINDS = ["drying_before", "drying_after", "production_intake"] as const;
+/**
+ * production_issue (4 Dec 2026, user): the same, for the load's quality check at issue, when the warehouse gives it to production.
+ */
+import type { RcnCheckPoint } from "./rcnReceipt.js";
+
+export const QUALITY_REQUEST_KINDS = ["drying_before", "drying_after", "production_intake", "production_issue"] as const;
 export type QualityRequestKind = (typeof QUALITY_REQUEST_KINDS)[number];
 export const isQualityRequestKind = (k: unknown): k is QualityRequestKind => QUALITY_REQUEST_KINDS.includes(k as QualityRequestKind);
 
@@ -67,7 +72,11 @@ export function parseScope(key: string): QualityRequestScope | null {
 
 /** The scope a kind's form has: a round only after drying, a load only at production's intake. */
 export const scopeFitsKind = (kind: QualityRequestKind, s: QualityRequestScope) =>
-  kind === "production_intake" ? s.kind === "load" : s.kind !== "load" && (kind === "drying_after") === (s.kind === "round");
+  isLoadRequestKind(kind) ? s.kind === "load" : s.kind !== "load" && (kind === "drying_after") === (s.kind === "round");
+
+/** The ask for a load's quality check at each point. */
+export const LOAD_REQUEST_KIND = { intake: "production_intake", issue: "production_issue" } as const satisfies Record<RcnCheckPoint, QualityRequestKind>;
+export const isLoadRequestKind = (k: QualityRequestKind): k is "production_intake" | "production_issue" => k === "production_intake" || k === "production_issue";
 
 /** A check before drying is about the request until the round exists: its QualitySubmission targets "request:<id>". */
 export const requestTargetId = (id: number) => `request:${id}`;

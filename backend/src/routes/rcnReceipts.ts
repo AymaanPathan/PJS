@@ -5,9 +5,10 @@
  * Admin / Production Incharge weigh the load; its final weight puts it in the silos. auth/policy.ts opens these routes to the narrower roles.
  */
 import type { FastifyInstance } from "fastify";
-import type { MoistureCheckInput, RcnPalletInput, RcnReceiptInput } from "@anagroci/contract/types/rcnReceipt";
+import type { MoistureCheckInput, RcnIssueInput, RcnPalletInput, RcnReceiptInput } from "@anagroci/contract/types/rcnReceipt";
 import { currentUser, requireRole } from "../auth/plugin.js";
 import { createRcnReceipt, listRcnReceipts, reviewMoistureCheck, setRcnCropYear, submitMoistureCheck } from "../services/production/rcnReceipts.js";
+import { saveRcnIssue } from "../services/production/rcnIssue.js";
 import { addPallet, deletePallet, updatePallet } from "../services/production/rcnWeighing.js";
 import { siteFor } from "./productionBatches.js";
 
@@ -30,6 +31,13 @@ export async function rcnReceiptRoutes(app: FastifyInstance) {
     const { id } = req.params as { id: string };
     const { cropYear } = (req.body ?? {}) as { cropYear?: string };
     return setRcnCropYear(await siteFor(req), id, cropYear);
+  });
+
+  // The net the warehouse issued (4 Dec 2026): the warehouse's figure, as the crop year is.
+  // The warehouse's issue of the load (the transfer-to-production report row): saved, then saved again to correct it.
+  app.put("/api/production/rcn-receipts/:id/issue", warehouse, async (req) => {
+    const { id } = req.params as { id: string };
+    return saveRcnIssue(await siteFor(req), currentUser(req).id, id, (req.body ?? {}) as RcnIssueInput);
   });
 
   app.post("/api/production/rcn-receipts/:id/moisture-checks", checkers, async (req, reply) => {

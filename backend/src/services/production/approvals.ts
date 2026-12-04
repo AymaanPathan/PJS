@@ -26,10 +26,10 @@ export async function listProductionApprovals(site: string, role: Role): Promise
     for (const r of await listRcnReceipts(site)) {
       const load = `${r.id} · BTM ${r.btmNo} from ${r.binCode}`;
       if (kinds.has("moisture_check")) {
-        for (const c of r.moistureChecks.filter((x) => x.status === "submitted")) {
+        for (const c of [...r.moistureChecks, ...r.issueChecks].filter((x) => x.status === "submitted")) {
           items.push({
             kind: "moisture_check", id: c.id, ...run(r.batchCode), loadId: r.id, binCode: r.binCode, lotCode: null,
-            title: `Moisture check on ${load}`,
+            title: `${c.point === "issue" ? "Quality check at issue" : "Moisture check"} on ${load}`,
             detail: `Moisture ${c.moisture} % · nut count ${c.nutCount} · ${MOISTURE_DECISION_LABELS[c.decision]}`,
             submittedBy: c.submittedBy, at: c.submittedAt,
           });

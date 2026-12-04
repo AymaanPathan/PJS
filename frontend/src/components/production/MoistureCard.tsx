@@ -4,17 +4,20 @@ import { MoistureCheckForm, FiguresRow, SHEET_FIELDS } from "./MoistureCheckForm
 import { Button } from "../ui/Button";
 import { Pill } from "../ui/Pill";
 import { api, ApiError } from "../../repository/api";
-import { MOISTURE_DECISION_LABELS, askQualityProblem, moistureCheckRefusal } from "@anagroci/contract/domain/rcnReceipt";
+import { MOISTURE_DECISION_LABELS, askQualityProblem, moistureCheckRefusal, qualityAt, type RcnCheckPoint } from "@anagroci/contract/domain/rcnReceipt";
+import { LOAD_REQUEST_KIND } from "@anagroci/contract/domain/qualityRequests";
 import { formatDateTime } from "@anagroci/contract/domain/dateFormat";
 import type { MoistureCheck, RcnReceipt } from "@anagroci/contract/types/rcnReceipt";
 
 /**
  * The load's quality check, the client's "2. Input RCN Quality report" (user, 30 Nov 2026): the Warehouse Incharge asks the
  * QFS Officer for it, the QFS Officer fills it in (here, or on their Quality checks page) and sends it, and the Warehouse
- * Incharge approves it. An Admin may enter one directly. It never holds the weighing back.
+ * Incharge approves it. An Admin may enter one directly. It never holds the weighing back. `point` "issue" is the same check
+ * when the warehouse gives the load (4 Dec 2026): its own ask, check and approval, its own sheet's usual ranges.
  */
-export function MoistureCard({ receipt, canAsk, canEnter, direct, onChanged }: {
+export function MoistureCard({ receipt, point = "intake", canAsk, canEnter, direct, onChanged }: {
   receipt: RcnReceipt;
+  point?: RcnCheckPoint;
   /** Ask the QFS Officer, cancel the ask, approve or reject their check (Admin / Warehouse Incharge). */
   canAsk: boolean;
   /** Fill the check in (the QFS Officer once asked; an Admin directly). */
@@ -22,18 +25,17 @@ export function MoistureCard({ receipt, canAsk, canEnter, direct, onChanged }: {
   direct: boolean;
   onChanged: () => void;
 }) {
-  const checks = receipt.moistureChecks;
+  const { checks, quality, request: ask } = qualityAt(receipt, point);
   const pending = checks.find((c) => c.status === "submitted");
   const current = pending ?? checks.filter((c) => c.status === "approved").at(-1);
   const earlier = checks.filter((c) => c !== current).reverse();
-  const ask = receipt.qualityRequest;
-  const canFill = canEnter && moistureCheckRefusal(receipt.quality, !direct) === null;
+  const canFill = canEnter && moistureCheckRefusal(quality, !direct) === null;
 
   return (
     <div className="space-y-4">
-      {receipt.quality === "on_hold" && current && (
+      {quality === "on_hold" && current && (
         <p className="rounded-xl border border-danger-200 bg-danger-50 text-danger-800 px-4 py-3 text-[12px]">
-          <b>Failed:</b> moisture was {current.moisture} %. The weighing goes on; ask for a new check once the load has dried.
+          <b>Failed:</b> moisture was {current.moisture} %. {point === "issue" ? "Ask for a new check once the load has dried." : "The weighing goes on; ask for a new check once the load has dried."}
         </p>
       )}
 
@@ -46,10 +48,10 @@ export function MoistureCard({ receipt, canAsk, canEnter, direct, onChanged }: {
         </p>
       )}
 
-      {canAsk && <AskBar receipt={receipt} onChanged={onChanged} />}
+      {canAsk && <AskBar receipt={receipt} point={point} onChanged={onChanged} />}
 
-      {canFill && <MoistureCheckForm receiptId={receipt.id} direct={direct} onSaved={onChanged} />}
-      {canEnter && !canFill && !pending && receipt.quality !== "ok" && (
+      {canFill && <MoistureCheckForm receiptId={receipt.id} point={point} direct={direct} onSaved={onChanged} />}
+      {canEnter && !canFill && !pending && quality !== "ok" && (
         <p className="text-[13px] text-warmstone-500">The Warehouse Incharge hasn't asked for a quality check of this load yet.</p>
       )}
       {!canAsk && !canEnter && !current && !ask && <p className="text-[13px] text-warmstone-500">Not asked yet: the Warehouse Incharge asks the QFS Officer for it.</p>}
@@ -86,11 +88,11 @@ export function MoistureCard({ receipt, canAsk, canEnter, direct, onChanged }: {
  * The Warehouse Incharge's side: ask the QFS Officer for the check (again, after a failed or an earlier one), or take the
  * ask back. Asking puts the load on the QFS Officer's Quality checks page at once (live updates).
  */
-function AskBar({ receipt, onChanged }: { receipt: RcnReceipt; onChanged: () => void }) {
+function AskBar({ receipt, point, onChanged }: { receipt: RcnReceipt; point: RcnCheckPoint; onChanged: () => void }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const ask = receipt.qualityRequest;
-  const refused = askQualityProblem(receipt.quality);
+  const { checks, quality, request: ask } = qualityAt(receipt, point);
+  const refused = askQualityProblem(quality);
   if (!ask && refused) return null;
 
   async function run(call: () => Promise<unknown>) {
@@ -106,14 +108,14 @@ function AskBar({ receipt, onChanged }: { receipt: RcnReceipt; onChanged: () => 
     }
   }
 
-  const again = receipt.moistureChecks.some((c) => c.status === "approved");
+  const again = checks.some((c) => c.status === "approved");
   return (
     <div className="space-y-1.5">
       {ask ? (
         <Button variant="secondary" icon="close" disabled={busy} onClick={() => void run(() => api.cancelQualityRequest(ask.id))}>Take back the request</Button>
       ) : (
         <div className="flex flex-wrap items-center gap-3">
-          <Button icon="science" disabled={busy} onClick={() => void run(() => api.openQualityRequest("production_intake", { kind: "load", loadId: receipt.id }))}>
+          <Button icon="science" disabled={busy} onClick={() => void run(() => api.openQualityRequest(LOAD_REQUEST_KIND[point], { kind: "load", loadId: receipt.id }))}>
             {again ? "Ask QFS for a new check" : "Ask QFS for the quality check"}
           </Button>
           <span className="text-[12px] text-warmstone-500">The QFS Officer sees it on their Quality checks page; you approve their check here or in Approvals.</span>

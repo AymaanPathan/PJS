@@ -8,9 +8,10 @@ import { Pill } from "../../components/ui/Pill";
 import { ProgressBar } from "../../components/ui/ProgressBar";
 import { StatBlock } from "../../components/ui/StatBlock";
 import { StepNav, type StepItem } from "../../components/ui/StepNav";
-import { RcnQualityPill, RcnReceiptStatusPill, formatKg } from "../../components/production/batchUi";
+import { RcnQualityPill, RcnReceiptStatusPill, formatKg, formatKgDiff } from "../../components/production/batchUi";
 import { MoistureCard } from "../../components/production/MoistureCard";
 import { WeighingCard } from "../../components/production/WeighingCard";
+import { RcnIssueCard } from "../../components/production/RcnIssueCard";
 import { SheetRef } from "../../components/ui/SheetRef";
 import { LOAD_STEPS, firstStepFor, loadStepStatuses, stepsDone, type LoadPermissions, type LoadStepId } from "../../components/production/loadSteps";
 import { useProductionLogs, useRcnReceipts } from "../../state/rcnReceipts";
@@ -18,6 +19,7 @@ import { CollapsibleCard } from "../../components/ui/CollapsibleCard";
 import { ActivityLog } from "../../components/logs/ActivityLog";
 import { useProductionPermissions } from "../../state/AuthContext";
 import { formatDate, formatDateTime } from "@anagroci/contract/domain/dateFormat";
+import { issueDifference } from "@anagroci/contract/domain/rcnIssue";
 import type { RcnReceipt } from "@anagroci/contract/types/rcnReceipt";
 
 const isStep = (v: string | null): v is LoadStepId => LOAD_STEPS.some((s) => s.id === v);
@@ -129,6 +131,16 @@ export function RcnReceiptPage() {
           </div>
           <div className="p-5">
             {step === "receipt" && <RegisterRow receipt={receipt} runHref={runHref} canEdit={can.canReceive} onChanged={onChanged} />}
+            {step === "issue" && (
+              <div className="space-y-6">
+                <RcnIssueCard receipt={receipt} canEdit={can.canReceive} onChanged={onChanged} />
+                {/* The sheet's quality columns: the QFS Officer's check at issue, asked for and approved like the one at intake. */}
+                <section className="space-y-3 border-t border-warmstone-100 pt-5">
+                  <h3 className="text-[13px] font-bold text-warmstone-900">Quality check at issue</h3>
+                  <MoistureCard receipt={receipt} point="issue" canAsk={can.canReview} canEnter={can.canEnterMoisture} direct={perm.isAdmin} onChanged={onChanged} />
+                </section>
+              </div>
+            )}
             {step === "moisture" && <MoistureCard receipt={receipt} canAsk={can.canReview} canEnter={can.canEnterMoisture} direct={perm.isAdmin} onChanged={onChanged} />}
             {step === "weighing" && <WeighingCard receipt={receipt} canEdit={can.canWeigh} productionBins={productionBins} onChanged={onChanged} />}
           </div>
@@ -162,15 +174,27 @@ function LoadFigures({ receipt }: { receipt: RcnReceipt }) {
   const t = receipt.weighing;
   const closed = t.closed;
   const own = t.source === "load";
+  // Weighed but its day-end weights not saved yet: its gross is in the production bin, its net pending.
+  const pending = !closed && t.pallets > 0;
+  const bins = [...new Set(receipt.pallets.map((p) => p.factoryBin))].join(", ");
+  const issued = receipt.issue?.netKg ?? null;
+  const diff = issueDifference(issued, t);
   return (
-    <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-5 gap-4">
+    <div className="grid grid-cols-2 md:grid-cols-4 xl:grid-cols-7 gap-4">
       <StatBlock icon="pallet" label="Pallets" value={String(t.pallets)} sub={`${t.bags.toLocaleString("en-US")} bags`} />
       <StatBlock icon="scale" label="Gross" value={t.pallets ? formatKg(t.grossKg) : "-"} />
-      <StatBlock icon="remove" label="Pallets + bags" value={closed ? formatKg(t.bagsKg + t.palletKg) : "-"} sub={closed ? undefined : "after the day-end weights"} />
-      <StatBlock icon="inventory_2" label="Net received" value={closed ? formatKg(t.netKg) : "-"} sub={closed ? "out of the warehouse bin" : undefined} />
+      <StatBlock icon="remove" label="Pallets + bags" value={closed ? formatKg(t.bagsKg + t.palletKg) : pending ? "Pending" : "-"} sub={closed ? undefined : "after the day-end weights"} />
+      <StatBlock icon="outbox" label="Net issued" value={issued === null ? "-" : formatKg(issued)} sub={issued === null ? "not entered yet" : "by the warehouse"} />
+      <StatBlock icon="inventory_2" label="Net received" value={closed ? formatKg(t.netKg) : pending ? "Pending" : "-"} sub={closed ? "out of the warehouse bin" : pending ? "after the day-end weights" : undefined} />
+      <StatBlock icon="compare_arrows" label="Difference" value={diff === null ? (issued !== null && !closed ? "Pending" : "-") : formatKgDiff(diff)} sub={diff === null ? "received − issued" : diff === 0 ? "issued = received" : diff > 0 ? "more received than issued" : "less received than issued"} />
       {own
         ? <StatBlock icon="move_down" label="In the silos" value={formatKg(t.toSilosKg)} sub={`dust ${formatKg(t.dustKg)} · voids ${formatKg(t.voidsKg)}`} tone="success" />
-        : <StatBlock icon="move_down" label="In the production bin" value={closed ? formatKg(t.netKg) : "-"} sub={closed ? [...new Set(receipt.pallets.map((p) => p.factoryBin))].join(", ") : "after the day-end weights"} tone={closed ? "success" : "default"} />}
+        : <StatBlock
+            icon="move_down" label="In the production bin"
+            value={closed ? formatKg(t.netKg) : pending ? formatKg(t.grossKg) : "-"}
+            sub={closed ? `net · ${bins}` : pending ? `gross · ${bins} · net pending day-end` : "after the first pallet"}
+            tone={closed ? "success" : "default"}
+          />}
     </div>
   );
 }
@@ -216,8 +240,8 @@ function RegisterRow({ receipt, runHref, canEdit, onChanged }: { receipt: RcnRec
     ["Source Bin No", <span key="src" className="font-mono">{receipt.binCode}</span>],
     ["Production Bin No", factoryBins.length ? <span key="bin" className="font-mono">{factoryBins.join(", ")}</span> : "-"],
     ["Received Gross Qty (kgs)", t.pallets ? formatKg(t.grossKg) : "-"],
-    ["Pallets+Bags Wt (kgs)", closed ? formatKg(t.bagsKg + t.palletKg) : "-"],
-    ["Net Weight (kgs)", closed ? formatKg(t.netKg) : "-"],
+    ["Pallets+Bags Wt (kgs)", closed ? formatKg(t.bagsKg + t.palletKg) : t.pallets ? "Pending" : "-"],
+    ["Net Weight (kgs)", closed ? formatKg(t.netKg) : t.pallets ? "Pending" : "-"],
   ];
   return (
     <div className="space-y-4">
@@ -275,3 +299,4 @@ function CropYear({ receipt, canEdit, onChanged }: { receipt: RcnReceipt; canEdi
     </form>
   );
 }
+

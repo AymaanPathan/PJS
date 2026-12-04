@@ -6,18 +6,19 @@ import { EmptyState } from "../ui/EmptyState";
 import { FilterBar } from "../ui/FilterBar";
 import { Modal } from "../ui/Modal";
 import { useTableSearch } from "../ui/useTableSearch";
-import { PRODUCTION_PAGE_SIZE, dateCol, kgCol, numCol, statusCol, textCol } from "./columns";
-import { RcnQualityPill, RcnReceiptStatusPill } from "./batchUi";
+import { PRODUCTION_PAGE_SIZE, grouped, inDetails, dateCol, kgCol, numCol, statusCol, textCol } from "./columns";
+import { RcnQualityPill, RcnReceiptStatusPill, formatKgDiff } from "./batchUi";
 import { RcnReceiptForm } from "./RcnReceiptForm";
 import { LOAD_STEPS, loadDone, stepsDone, type LoadPermissions } from "./loadSteps";
 import { RCN_QUALITY_STATUS_LABELS, RCN_RECEIPT_STATUS_LABELS, type RcnQualityStatus, type RcnReceiptStatus } from "@anagroci/contract/domain/rcnReceipt";
+import { issueDifference } from "@anagroci/contract/domain/rcnIssue";
 import type { BatchDetail } from "@anagroci/contract/types/productionBatch";
 import type { RcnReceipt } from "@anagroci/contract/types/rcnReceipt";
 
 export type StepPermissions = LoadPermissions;
 
 /** Where a load's own page is. */
-export const loadHref = (r: RcnReceipt) => `/production/runs/${encodeURIComponent(r.batchCode)}/loads/${encodeURIComponent(r.id)}`;
+export const loadHref = (r: Pick<RcnReceipt, "id" | "batchCode">) => `/production/runs/${encodeURIComponent(r.batchCode)}/loads/${encodeURIComponent(r.id)}`;
 
 /** The latest approved check's moisture, "8.3 %"; null without one. */
 function moistureWord(r: RcnReceipt): string | null {
@@ -33,22 +34,25 @@ function moistureWord(r: RcnReceipt): string | null {
  */
 function loadColumns(): Column<RcnReceipt>[] {
   return [
-    textCol("RCN receipt", (r) => r.id, { mono: true, strong: true }),
-    dateCol("Date", (r) => r.date),
-    textCol("Crop year", (r) => r.cropYear),
-    textCol("BTM No", (r) => r.btmNo),
-    textCol("Source bin", (r) => r.binCode, { mono: true }),
-    // Each team's step, side by side and early in the row, so neither is behind the table's scroll.
-    statusCol("Quality", (r) => RCN_QUALITY_STATUS_LABELS[r.quality], (r) => <RcnQualityPill quality={r.quality} />),
-    statusCol("Weighing", (r) => RCN_RECEIPT_STATUS_LABELS[r.status], (r) => <RcnReceiptStatusPill status={r.status} />),
-    textCol("Production bin", (r) => [...new Set(r.pallets.map((p) => p.factoryBin))].join(", "), { mono: true }),
-    numCol("Pallets", (r) => r.pallets.length),
-    numCol("Bags", (r) => r.weighing.bags),
-    kgCol("Gross", (r) => (r.pallets.length ? r.weighing.grossKg : null)),
+    // On the table: what tells loads apart and where each team stands. The rest is in the row's details.
+    grouped(textCol("RCN receipt", (r) => r.id, { mono: true, strong: true }), "Load"),
+    grouped(dateCol("Date", (r) => r.date), "Load"),
+    grouped(textCol("BTM No", (r) => r.btmNo), "Load"),
+    grouped(textCol("Source bin", (r) => r.binCode, { mono: true }), "Load"),
+    inDetails(textCol("Crop year", (r) => r.cropYear), "Load"),
+    grouped(statusCol("Quality", (r) => RCN_QUALITY_STATUS_LABELS[r.quality], (r) => <RcnQualityPill quality={r.quality} />), "Quality"),
+    inDetails(textCol("Moisture", moistureWord), "Quality"),
+    grouped(statusCol("Weighing", (r) => RCN_RECEIPT_STATUS_LABELS[r.status], (r) => <RcnReceiptStatusPill status={r.status} />), "Weighing"),
+    inDetails(textCol("Production bin", (r) => [...new Set(r.pallets.map((p) => p.factoryBin))].join(", "), { mono: true }), "Weighing"),
+    inDetails(numCol("Pallets", (r) => r.pallets.length), "Weighing"),
+    inDetails(numCol("Bags", (r) => r.weighing.bags), "Weighing"),
+    inDetails(kgCol("Gross", (r) => (r.pallets.length ? r.weighing.grossKg : null)), "Weighing"),
     // The net once the empty pallets are known (its production bins' day-end weights); before then it would include their wood.
-    kgCol("Net", (r) => (r.weighing.closed ? r.weighing.netKg : null), { strong: true }),
-    textCol("Moisture", moistureWord),
-    { ...numCol("Steps", stepsDone), render: (r) => `${stepsDone(r)} of ${LOAD_STEPS.length}` },
+    grouped(kgCol("Net", (r) => (r.weighing.closed ? r.weighing.netKg : null), { strong: true, pending: (r) => r.pallets.length > 0 && !r.weighing.closed }), "Weighing"),
+    // The warehouse's net issued against production's net received (the client's transfer-to-production report).
+    inDetails(kgCol("Net issued", (r) => r.issue?.netKg ?? null), "Weighing"),
+    inDetails(textCol("Diff in issue", (r) => { const d = issueDifference(r.issue?.netKg ?? null, r.weighing); return d === null ? "" : formatKgDiff(d); }), "Weighing"),
+    inDetails({ ...numCol("Steps", stepsDone), render: (r) => `${stepsDone(r)} of ${LOAD_STEPS.length}` }, "Load"),
   ];
 }
 
@@ -87,8 +91,8 @@ export function IntakeStage({ run, receipts, can, onChanged }: { run: BatchDetai
       {receipts.length === 0 ? (
         <EmptyState title="No load recorded yet" hint={can.canReceive ? "Click Record a load when the first load comes in from a bin." : "The warehouse records each load it sends; it shows here to be weighed."} />
       ) : (
-        <>
-          <FilterBar>
+        <DataTable
+            toolbar={<FilterBar embedded>
             <input placeholder="Search RCN receipt, BTM or bin…" value={search.q} onChange={(e) => search.setQ(e.target.value)} className="w-full sm:w-72" />
             <select value={status} onChange={(e) => setStatus(e.target.value as typeof status)} aria-label="Weighing">
               <option value="">All loads</option>
@@ -100,17 +104,17 @@ export function IntakeStage({ run, receipts, can, onChanged }: { run: BatchDetai
               {qualities.map((q) => <option key={q} value={q}>Quality: {RCN_QUALITY_STATUS_LABELS[q]}</option>)}
             </select>
             <span className="text-[12px] text-warmstone-500">{shown.length} of {receipts.length}</span>
-          </FilterBar>
-          <DataTable
+          </FilterBar>}
             columns={loadColumns()}
             rows={shown}
             keyFn={(r) => r.id}
-            rowHref={loadHref}
+            details={{ title: (r) => `${r.id} · BTM ${r.btmNo}` }}
+            openHref={loadHref}
+            openLabel="Open RCN receipt"
             pageSize={PRODUCTION_PAGE_SIZE}
             emptyTitle="No load matches"
             emptyHint="Clear the search or the filters."
           />
-        </>
       )}
 
       {adding && (

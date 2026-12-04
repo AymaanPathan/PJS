@@ -14,10 +14,11 @@ import type { WarehouseType } from "../data/warehouseTypes.js";
 import type { DryingQuality } from "./sunDrying.js";
 import { dryingQualityProblem } from "./sunDrying.js";
 import { transferNumberProblem } from "./transferLot.js";
+import type { RcnCheckPoint } from "./rcnReceipt.js";
 
 /** The parts of the app a quality check is taken in, in the order RCN goes through them. */
 export type QualitySection =
-  | "reception" | "unit_reception" | "drying" | "transfer_lot" | "production_intake" | "production";
+  | "reception" | "unit_reception" | "drying" | "transfer_lot" | "production_issue" | "production_intake" | "production";
 
 /** Who approves a QFS Officer's check in this section. */
 export type QualityApprover = "warehouse_incharge" | "production_incharge";
@@ -38,11 +39,12 @@ export const QUALITY_SECTIONS: Record<QualitySection, QualitySectionInfo> = {
   unit_reception: { label: "Reception from Unit warehouse", where: "Reception › From Unit warehouse › the lot › Quality", icon: "local_shipping", approver: "warehouse_incharge", siteTypes: ["CENTRAL"] },
   drying: { label: "Drying", where: "Sun drying: a truck on the yard, or a Bin in Warehouse activities", icon: "wb_sunny", approver: "warehouse_incharge", siteTypes: ["UNIT", "CENTRAL"] },
   transfer_lot: { label: "Transfer lot", where: "Transfers › Lots to send", icon: "inventory_2", approver: "warehouse_incharge", siteTypes: ["UNIT"] },
+  production_issue: { label: "Issue to production", where: "Production runs › the run › the load › Issue to production", icon: "outbox", approver: "warehouse_incharge", siteTypes: ["CENTRAL"] },
   production_intake: { label: "Production intake", where: "Production runs › the run › Intake › the load", icon: "conveyor_belt", approver: "warehouse_incharge", siteTypes: ["CENTRAL"] },
   production: { label: "Production", where: "Production runs › the run › its stage", icon: "precision_manufacturing", approver: "production_incharge", siteTypes: ["CENTRAL"] },
 };
 
-export const QUALITY_SECTION_ORDER: readonly QualitySection[] = ["reception", "unit_reception", "drying", "transfer_lot", "production_intake", "production"];
+export const QUALITY_SECTION_ORDER: readonly QualitySection[] = ["reception", "unit_reception", "drying", "transfer_lot", "production_issue", "production_intake", "production"];
 
 export const APPROVER_LABEL: Record<QualityApprover, string> = { warehouse_incharge: "Warehouse Incharge", production_incharge: "Production Incharge" };
 
@@ -162,7 +164,7 @@ export type QualityCheckLink =
   | { kind: "receipt"; receiptId: string; stageId: string }
   | { kind: "run"; runCode: string; stage: string; loadId?: string }
   // A production load's quality check, asked for by the Warehouse Incharge (30 Nov 2026): filled on the Quality checks page.
-  | { kind: "load"; runCode: string; loadId: string }
+  | { kind: "load"; runCode: string; loadId: string; point: RcnCheckPoint }
   // requestId: a live request from the Incharge's open drying form (domain/qualityRequests.ts): the readings answer it.
   | { kind: "form"; submissionKind: QualitySubmissionKind; targetId: string; place?: QualityCheckPlace; requestId?: number };
 

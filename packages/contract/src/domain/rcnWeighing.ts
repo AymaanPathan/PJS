@@ -82,7 +82,7 @@ export function palletProblems(v: PalletValues): Partial<Record<PalletField, Fie
   const out: Partial<Record<PalletField, FieldProblem>> = {};
   const gross = weighingNumber(WEIGHING_NUMBER_RULES.grossKg, v.grossKg, "Gross weight", true);
   const bags = weighingNumber(WEIGHING_NUMBER_RULES.bags, v.bags, "Number of bags", true);
-  const bagsKg = weighingNumber(WEIGHING_NUMBER_RULES.bagsKg, v.bagsKg, "Bags weight", true);
+  const bagsKg = weighingNumber(WEIGHING_NUMBER_RULES.bagsKg, v.bagsKg, "Total bags weight", true);
   if (gross) out.grossKg = gross;
   if (bags) out.bags = bags;
   if (bagsKg) out.bagsKg = bagsKg;

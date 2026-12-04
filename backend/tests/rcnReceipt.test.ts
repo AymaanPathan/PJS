@@ -204,6 +204,42 @@ describe("Quality check (Phase 1, step 2): the warehouse asks, the QFS Officer c
     expect(await load(r.id)).toMatchObject({ quality: "not_asked", qualityRequest: null });
   });
 
+  it("keeps the warehouse's issue of the load, works out its net, and refuses only what can't be right", async () => {
+    const r = (await call("wi", "POST", "/api/production/rcn-receipts", { batchCode: "RRT-ANA-03B", date: "2026-07-22", btmNo: "114", binCode: "RRT-10" })).json();
+    expect(r.issue).toBeNull();
+    // The client's transfer-to-production report, first row (BTM 1001).
+    const row = { rcnType: "Dry RCN", binStatus: "Running", dryBin: "ANA-01", bagsInStock: "644", bags: "644", avgBagKg: "0.69", pallets: "25", avgPalletKg: "71.32", grossKg: "48375" };
+    const saved = await call("wi", "PUT", `/api/production/rcn-receipts/${r.id}/issue`, row);
+    expect(saved.statusCode).toBe(200);
+    expect(saved.json().issue).toMatchObject({ ...row, remarks: "", bagsKg: 444.36, palletKg: 1783, netKg: 47930.64, savedBy: "wi" });
+    // Saved again to correct it; a possible but unusual value is kept.
+    expect((await call("wi", "PUT", `/api/production/rcn-receipts/${r.id}/issue`, { ...row, avgBagKg: "1", remarks: "Direct Issue from Bin due to Low moisture" })).statusCode).toBe(200);
+    expect((await load(r.id)).issue).toMatchObject({ avgBagKg: "1", remarks: "Direct Issue from Bin due to Low moisture" });
+    for (const body of [{ ...row, grossKg: "abc" }, { ...row, rcnType: "Wet" }, { ...row, bags: "" }, { ...row, bags: "644.5" }]) {
+      expect((await call("wi", "PUT", `/api/production/rcn-receipts/${r.id}/issue`, body)).statusCode, JSON.stringify(body)).toBe(422);
+    }
+    expect((await call("qfs", "PUT", `/api/production/rcn-receipts/${r.id}/issue`, row)).statusCode).toBe(403);
+  });
+
+  // 4 Dec 2026: the quality at issue is its own check, asked for, taken by the QFS Officer and approved like the one at intake.
+  it("the check at issue goes to the QFS Officer and the Warehouse Incharge approves it, without touching the intake check", async () => {
+    const r = (await call("wi", "POST", "/api/production/rcn-receipts", { batchCode: "RRT-ANA-03B", date: "2026-07-22", btmNo: "115", binCode: "RRT-10" })).json();
+    // Not asked: the QFS Officer can't send it.
+    expect((await call("qfs", "POST", `/api/production/rcn-receipts/${r.id}/moisture-checks`, { ...btm1001, point: "issue", decision: "ok" })).statusCode).toBe(422);
+    const asked = await call("wi", "POST", "/api/quality-requests", { kind: "production_issue", scope: { kind: "load", loadId: r.id } });
+    expect(asked.statusCode).toBeLessThan(300);
+    expect(await load(r.id)).toMatchObject({ issueQuality: "asked", quality: "not_asked" });
+    const list = (await call("qfs", "GET", "/api/quality-checks")).json();
+    expect(JSON.stringify(list)).toContain(`load-issue-${r.id}`);
+    const sent = await call("qfs", "POST", `/api/production/rcn-receipts/${r.id}/moisture-checks`, { ...btm1001, point: "issue", decision: "ok" });
+    expect(sent.statusCode).toBe(201);
+    expect(sent.json()).toMatchObject({ issueQuality: "pending_approval", quality: "not_asked", moistureChecks: [] });
+    const check = sent.json().issueChecks[0];
+    expect(check).toMatchObject({ point: "issue", status: "submitted" });
+    expect((await call("wi", "POST", `/api/production/moisture-checks/${check.id}/approve`)).statusCode).toBe(200);
+    expect(await load(r.id)).toMatchObject({ issueQuality: "ok", issueQualityRequest: null, quality: "not_asked" });
+  });
+
   it("refuses only what can't be right; a possible value outside the usual range is saved", async () => {
     const r = (await call("wi", "POST", "/api/production/rcn-receipts", { batchCode: "RRT-ANA-03B", date: "2026-07-23", btmNo: "113", binCode: "RRT-10" })).json();
     await ask(r.id);
@@ -296,7 +332,7 @@ describe("Weighing (Phase 1, steps 3–4): production's", () => {
   });
 
   // 1 Dec 2026: the empty pallets, dust and voids are the production bin's, weighed once at day end (meeting, 18 Nov 2026).
-  it("needs the day's empty pallets' weight; saving the day-end weights takes the load's net into its production bin, and they can be saved again", async () => {
+  it("needs the day's empty pallets' weight; saving the day-end weights takes the load's net into its production bin, and they can't be changed once saved", async () => {
     const day = (body: object) => call("pi", "PUT", `/api/production/batches/RRT-ANA-03B/day-ends`, { date: "2026-07-19", factoryBin: "ANA-10", ...body });
     const missing = await day({ emptyPallets: [], dustKg: "925.7" });
     expect(missing.statusCode).toBe(422);
@@ -320,10 +356,10 @@ describe("Weighing (Phase 1, steps 3–4): production's", () => {
     // The load's net, both bins together: 5544 − 47.45 bags − 585.5 empty pallets = 4,911.05, as the tally sheet's own sum.
     expect(await receipt()).toMatchObject({ status: "calibrated", finalWeight: null, weighing: { closed: true, source: "day_end", palletKg: 585.5, netKg: 4911.05 } });
 
-    // Saved again, it replaces what was there — not added to it.
-    const resaved = await day({ emptyPallets: [{ weightKg: "374.3", count: "" }], dustKg: "925.7", voidsKg: "" });
-    expect(resaved.statusCode).toBe(200);
-    expect(resaved.json().dayEnds.find((g: { date: string; factoryBin: string }) => g.date === "2026-07-19" && g.factoryBin === "ANA-10").record.emptyPallets).toHaveLength(1);
+    // Saved once: nobody changes them after (user, 4 Dec 2026).
+    const resaved = await day({ emptyPallets: [{ weightKg: "1" }], dustKg: "1", voidsKg: "" });
+    expect(resaved.statusCode).toBe(422);
+    expect(resaved.json().error).toMatch(/ANA-10 on 2026-07-19 are already saved\. They can't be changed/);
     // No per-load final weight on screen any more.
     expect((await call("pi", "POST", `/api/production/rcn-receipts/${id}/final-weight`, { emptyPallets: [{ weightKg: "300" }] })).statusCode).toBe(404);
   });

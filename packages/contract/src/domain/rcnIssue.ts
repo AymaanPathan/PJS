@@ -1,0 +1,148 @@
+/**
+ * The warehouse's issue of a load to production (4 Dec 2026, user: "build this also; if the client says no we will remove
+ * it"): one row of the client's "Factory Warehouse RCN Transfer to Production Report" ("Issued to Production Section"), typed
+ * by the warehouse for a load it has recorded. Production's side of the same load is the tally sheet (pallets, day-end
+ * weights); the two nets are compared, never merged (issueDifference).
+ *
+ * What the sheet itself shows, measured on its 124 rows:
+ * - Bag Wt = No of Bag issued × Avg Bag Wt (119 rows) and Pallet Weight = No of Pallet × Avg Pallet Wt (119 rows), so both
+ *   are worked out here, never typed.
+ * - Net Wt (Without Jute Bag) = Gross (with jute bag) − Bag Wt on 123 of 124 rows: the pallets are written down but never
+ *   taken off. The net here does the same.
+ * - Its quality columns (KOR-Issued to Shell) are not typed here: they are the load's quality check at issue, asked for by the
+ *   warehouse, taken by the QFS Officer and approved like every other check (4 Dec 2026, user; domain/rcnReceipt.ts
+ *   RCN_CHECK_POINTS). In the app KOR comes from the cut test, as in every check: the sheet's typed KOR-Issued matches the
+ *   formula on only 54 of its 124 rows.
+ */
+
+import { numberProblem, type FieldProblem, type NumberRule } from "./fieldRules.js";
+import { USUAL_RANGES as U } from "../data/fieldRanges.js";
+
+/**
+ * The sheet's "RCN" column holds only "Dry Rcn" (125 rows); its remarks say 76 loads were a "Direct Issue from Bin due to
+ * Low moisture", i.e. not dried. The user asked for the two as a choice (4 Dec 2026).
+ */
+export const RCN_TYPES = ["Dry RCN", "Undried RCN"] as const;
+/** The sheet's "Bin Status" values: Running (95), Closed (29). */
+export const ISSUE_BIN_STATUSES = ["Running", "Closed"] as const;
+
+/** The typed values, as typed ("" for blank). */
+export interface RcnIssueValues {
+  rcnType: string;
+  binStatus: string;
+  dryBin: string;
+  bagsInStock: string;
+  bags: string;
+  avgBagKg: string;
+  pallets: string;
+  avgPalletKg: string;
+  grossKg: string;
+  remarks: string;
+}
+
+export type RcnIssueField = keyof RcnIssueValues;
+
+export const RCN_ISSUE_FIELDS: readonly RcnIssueField[] = [
+  "rcnType", "binStatus", "dryBin", "bagsInStock", "bags", "avgBagKg", "pallets", "avgPalletKg", "grossKg", "remarks",
+];
+
+/** Each field as the sheet's column names it, for messages and labels. */
+export const RCN_ISSUE_LABELS: Record<RcnIssueField, string> = {
+  rcnType: "RCN", binStatus: "Bin status", dryBin: "Dry bin", bagsInStock: "Bags in stock after drying",
+  bags: "Bags issued", avgBagKg: "Average empty bag weight", pallets: "Pallets", avgPalletKg: "Average pallet weight",
+  grossKg: "Gross weight with jute bags", remarks: "Remarks",
+};
+
+/** Required: what the net needs (gross, bags, their weight) and the two choices. The rest is optional, as blanks in the sheet show. */
+const REQUIRED: readonly RcnIssueField[] = ["rcnType", "binStatus", "bags", "avgBagKg", "grossKg"];
+
+/** Hard limits only for what can't be; the usual range of each is the sheet's own (data/fieldRanges.ts issue*). */
+const NUMBER_RULES: Partial<Record<RcnIssueField, NumberRule>> = {
+  bagsInStock: { integer: true, min: 0, unit: "bags", usual: U.issueBagsInStock },
+  bags: { integer: true, positive: true, unit: "bags", usual: U.issueBags },
+  avgBagKg: { positive: true, unit: "kg", usual: U.issueAvgBagKg },
+  pallets: { integer: true, min: 0, unit: "pallets", usual: U.issuePallets },
+  avgPalletKg: { positive: true, unit: "kg", usual: U.issueAvgPalletKg },
+  grossKg: { positive: true, unit: "kg", usual: U.issueGrossKg },
+};
+
+/** Free text kept short enough to read in a table cell; a bin code is short. */
+const TEXT_MAX: Partial<Record<RcnIssueField, number>> = { dryBin: 40, remarks: 500 };
+
+const hard = (message: string): FieldProblem => ({ message, soft: false });
+const soft = (message: string): FieldProblem => ({ message, soft: true });
+
+const numOf = (raw: string | undefined): number | null => {
+  const t = (raw ?? "").trim();
+  if (!t) return null;
+  const n = Number(t);
+  return Number.isFinite(n) ? n : null;
+};
+const round2 = (n: number) => Math.round(n * 1000) / 1000;
+
+/** The sheet's worked-out columns: Bag Wt, Pallet Weight, Net Wt. Each is null until every value it needs is there. */
+export interface RcnIssueFigures {
+  bagsKg: number | null;
+  palletKg: number | null;
+  netKg: number | null;
+}
+
+/** Real check, the sheet's first row (BTM 1001): 644 bags × 0.69 = 444.36; 25 pallets × 71.32 = 1,783; 48,375 − 444.36 = 47,930.64. */
+export function rcnIssueFigures(v: Partial<RcnIssueValues>): RcnIssueFigures {
+  const [bags, avgBag, pallets, avgPallet, gross] = [numOf(v.bags), numOf(v.avgBagKg), numOf(v.pallets), numOf(v.avgPalletKg), numOf(v.grossKg)];
+  const bagsKg = bags === null || avgBag === null ? null : round2(bags * avgBag);
+  return {
+    bagsKg,
+    palletKg: pallets === null || avgPallet === null ? null : round2(pallets * avgPallet),
+    netKg: gross === null || bagsKg === null ? null : round2(gross - bagsKg),
+  };
+}
+
+/**
+ * What is wrong with each value, by field: hard (never saved) or soft (a warning, saved anyway: "all values can be saved,
+ * just warn the user"). Hard: a required value missing, not a number, negative, part of a bag, a choice not in the list.
+ */
+export function rcnIssueProblems(v: Partial<RcnIssueValues>): Partial<Record<RcnIssueField, FieldProblem>> {
+  const out: Partial<Record<RcnIssueField, FieldProblem>> = {};
+  for (const f of RCN_ISSUE_FIELDS) {
+    const raw = (v[f] ?? "").trim();
+    const name = RCN_ISSUE_LABELS[f];
+    if (!raw) {
+      if (REQUIRED.includes(f)) out[f] = hard(f === "rcnType" || f === "binStatus" ? `Choose the ${name.toLowerCase()}.` : `Enter the ${name.toLowerCase()}.`);
+      continue;
+    }
+    if (f === "rcnType" && !(RCN_TYPES as readonly string[]).includes(raw)) { out[f] = hard(`RCN must be ${RCN_TYPES.join(" or ")}.`); continue; }
+    if (f === "binStatus" && !(ISSUE_BIN_STATUSES as readonly string[]).includes(raw)) { out[f] = hard(`Bin status must be ${ISSUE_BIN_STATUSES.join(" or ")}.`); continue; }
+    const max = TEXT_MAX[f];
+    if (max !== undefined && raw.length > max) { out[f] = hard(`${name} is too long (${max} characters at most).`); continue; }
+    const rule = NUMBER_RULES[f];
+    if (!rule) continue;
+    if (raw.startsWith("-")) { out[f] = hard(`${name} can't be negative.`); continue; }
+    const p = numberProblem(rule, raw, name);
+    if (p) out[f] = p;
+  }
+  // Values that must agree, only when each is fine on its own.
+  const [bags, stock] = [numOf(v.bags), numOf(v.bagsInStock)];
+  if (!out.bags && !out.bagsInStock && bags !== null && stock !== null && bags > stock) {
+    out.bags = soft(`More bags issued (${bags}) than in stock after drying (${stock}). Please check.`);
+  }
+  const { netKg } = rcnIssueFigures(v);
+  if (!out.grossKg && netKg !== null && netKg <= 0) out.grossKg = soft("The gross is not more than the bags' weight, so the net is 0 or less. Please check.");
+  return out;
+}
+
+/** The first problem that keeps the issue from being saved, or null. */
+export function rcnIssueError(v: Partial<RcnIssueValues>): string | null {
+  return Object.values(rcnIssueProblems(v)).find((p) => p && !p.soft)?.message ?? null;
+}
+
+/**
+ * Issued vs received, the sheet's "Diff in Issue" (34 of its 124 loads differ, by 0.4 to 388 kg). Received − issued: above
+ * 0, production weighed more than the warehouse gave; below 0, less. Null until both are known: the warehouse's issue saved,
+ * and production's net known (its day-end weights saved). The sheet writes the gap without its sign; here the sign says
+ * which way it went.
+ */
+export function issueDifference(issuedNetKg: number | null, received: { closed: boolean; netKg: number }): number | null {
+  if (issuedNetKg === null || !received.closed) return null;
+  return Math.round((received.netKg - issuedNetKg) * 100) / 100;
+}

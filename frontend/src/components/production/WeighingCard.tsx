@@ -30,7 +30,13 @@ export function WeighingCard({ receipt, canEdit, productionBins, onChanged }: {
   return (
     <div className="space-y-6">
       {!canEdit && <p className="text-[12px] text-warmstone-500">Production weighs the load on the scale in the production area. What it has weighed so far shows here.</p>}
-      <Part n={1} title="Pallets">
+      <Part n={1} title="Pallets weighed · one row per pallet">
+        {canEdit && (
+          <p className="text-[12px] text-warmstone-500">
+            Each row is one pallet on the scale. Put the pallet on the scale, fill in the new pallet's row and press Add pallet: it is
+            saved and a new row opens for the next pallet.
+          </p>
+        )}
         <PalletTable receipt={receipt} editable={canEdit} productionBins={productionBins} onChanged={onChanged} />
       </Part>
       <Part n={2} title="Empty pallets, dust and voids">
@@ -55,7 +61,17 @@ function Part({ n, title, children }: { n: number; title: string; children: Reac
   );
 }
 
-const TH = "text-left font-semibold px-3 py-2";
+const TH = "text-left font-semibold px-3 py-2 align-bottom";
+
+/** A column heading with a line under it saying what the figure covers, so nobody reads a pallet's total as one bag's. */
+function Th({ label, sub, className = "" }: { label: string; sub?: string; className?: string }) {
+  return (
+    <th className={`${TH} ${className}`}>
+      {label}
+      {sub && <span className="block text-[11px] font-normal text-warmstone-500">{sub}</span>}
+    </th>
+  );
+}
 
 function PalletTable({ receipt, editable, productionBins, onChanged }: { receipt: RcnReceipt; editable: boolean; productionBins: string[]; onChanged: () => void }) {
   const [editingId, setEditingId] = useState<number | null>(null);
@@ -71,18 +87,18 @@ function PalletTable({ receipt, editable, productionBins, onChanged }: { receipt
       <table className="w-full text-[13px]">
         <thead className="bg-warmstone-50 text-[12px] text-warmstone-600">
           <tr>
-            <th className={`${TH} w-20`}>Pallet No</th>
-            <th className={TH}>Gross Weight (kg)</th>
-            <th className={TH}>No of Bags</th>
-            <th className={TH}>Bags Weight (kg)</th>
-            <th className={TH}>Production bin</th>
+            <Th className="w-20" label="Pallet No" />
+            <Th label="Gross weight (kg)" sub="this pallet on the scale: RCN + bags + pallet" />
+            <Th label="No of bags" sub="on this pallet" />
+            <Th label="Total bags weight (kg)" sub="all bags on this pallet" />
+            <Th label="Production bin" sub="where this pallet's RCN goes" />
             {editable && <th className="px-3 py-2" />}
           </tr>
         </thead>
         <tbody>
           {receipt.pallets.map((p) =>
             editingId === p.id ? (
-              <PalletRow key={p.id} label={String(p.no)} binsList={`production-bins-${receipt.id}`} initial={{ ...p, bagsKg: p.bagsKg || String(palletBagsKg(p)) }} submitLabel="Save" onCancel={() => setEditingId(null)} save={(v) => api.updateRcnPallet(p.id, v)} onSaved={() => { setEditingId(null); onChanged(); }} />
+              <PalletRow key={p.id} label={String(p.no)} binsList={`production-bins-${receipt.id}`} initial={{ ...p, bagsKg: p.bagsKg || String(palletBagsKg(p)) }} submitLabel="Save pallet" onCancel={() => setEditingId(null)} save={(v) => api.updateRcnPallet(p.id, v)} onSaved={() => { setEditingId(null); onChanged(); }} />
             ) : (
               <tr key={p.id} className="border-t border-warmstone-100">
                 <td className="px-3 py-2 text-warmstone-500 tabular-nums">{p.no}</td>
@@ -105,10 +121,11 @@ function PalletTable({ receipt, editable, productionBins, onChanged }: { receipt
             <PalletRow
               key={receipt.pallets.length}
               label={String(receipt.pallets.length + 1)}
+              isNew
               binsList={`production-bins-${receipt.id}`}
               // Most pallets carry 30 bags into the same factory bin as the one before, so both carry over.
               initial={{ grossKg: "", bags: last?.bags ?? "30", bagsKg: "", factoryBin: last?.factoryBin ?? "" }}
-              submitLabel="Add"
+              submitLabel="Add pallet"
               autoFocus={receipt.pallets.length > 0}
               save={(v) => api.addRcnPallet(receipt.id, v)}
               onSaved={onChanged}
@@ -124,8 +141,10 @@ function PalletTable({ receipt, editable, productionBins, onChanged }: { receipt
  * One pallet's inputs as a table row; Enter saves, as on the scale you type the next one right away. Each value is checked as
  * it is typed (contract palletProblems): amber warns and still saves, red can't be right and holds the row back.
  */
-function PalletRow({ label, binsList, initial, submitLabel, autoFocus, save, onSaved, onCancel }: {
+function PalletRow({ label, isNew, binsList, initial, submitLabel, autoFocus, save, onSaved, onCancel }: {
   label: string;
+  /** The empty row at the bottom: the next pallet, not yet saved. */
+  isNew?: boolean;
   /** The datalist of production bins to offer. */
   binsList: string;
   initial: RcnPalletInput;
@@ -142,7 +161,7 @@ function PalletRow({ label, binsList, initial, submitLabel, autoFocus, save, onS
   const formId = `pallet-${label}`;
   const set = (key: keyof RcnPalletInput) => (e: { target: { value: string } }) => setV((p) => ({ ...p, [key]: e.target.value }));
   const problems = palletProblems(v);
-  // Blank boxes say "enter …" only once Add is pressed; a typed value is judged at once.
+  // Blank boxes say "enter …" only once Add pallet is pressed; a typed value is judged at once.
   const shown = (k: keyof RcnPalletInput): FieldProblem | undefined => (tried || (v[k] ?? "").trim() ? problems[k] : undefined);
 
   async function submit(e: FormEvent) {
@@ -168,15 +187,16 @@ function PalletRow({ label, binsList, initial, submitLabel, autoFocus, save, onS
   return (
     <>
       <tr className="border-t border-warmstone-100 bg-brand-50/40">
-        <td className="px-3 py-2 text-warmstone-500 tabular-nums align-top">
+        <td className="px-3 py-2 text-warmstone-500 tabular-nums align-top whitespace-nowrap">
           {label}
+          {isNew && <span className="ml-1.5 text-[11px] font-semibold text-brand-700">New</span>}
           {/* A <form> can't sit inside a table row, so the inputs join it by id. */}
           <form id={formId} onSubmit={submit} noValidate />
         </td>
-        {cell("grossKg", <input form={formId} autoFocus={autoFocus} inputMode="decimal" className={cellInput} value={v.grossKg ?? ""} onChange={set("grossKg")} placeholder="e.g. 2308.9" aria-label="Gross Weight (kg)" />)}
-        {cell("bags", <input form={formId} inputMode="numeric" className={cellInput} value={v.bags ?? ""} onChange={set("bags")} aria-label="No of Bags" />)}
-        {cell("bagsKg", <input form={formId} inputMode="decimal" className={cellInput} value={v.bagsKg ?? ""} onChange={set("bagsKg")} placeholder="e.g. 19.5" aria-label="Bags Weight (kg)" />)}
-        {cell("factoryBin", <input form={formId} list={binsList} className={cellInput} value={v.factoryBin ?? ""} onChange={set("factoryBin")} placeholder="e.g. ANA-10" aria-label="Production bin" />)}
+        {cell("grossKg", <input form={formId} autoFocus={autoFocus} inputMode="decimal" className={cellInput} value={v.grossKg ?? ""} onChange={set("grossKg")} placeholder="e.g. 2308.9" aria-label={`Pallet ${label}: gross weight (kg)`} />)}
+        {cell("bags", <input form={formId} inputMode="numeric" className={cellInput} value={v.bags ?? ""} onChange={set("bags")} aria-label={`Pallet ${label}: no of bags`} />)}
+        {cell("bagsKg", <input form={formId} inputMode="decimal" className={cellInput} value={v.bagsKg ?? ""} onChange={set("bagsKg")} placeholder="e.g. 19.5 (all bags)" aria-label={`Pallet ${label}: total bags weight (kg)`} />)}
+        {cell("factoryBin", <input form={formId} list={binsList} className={cellInput} value={v.factoryBin ?? ""} onChange={set("factoryBin")} placeholder="e.g. ANA-10" aria-label={`Pallet ${label}: production bin`} />)}
         <td className="px-3 py-2 text-right whitespace-nowrap align-top">
           {onCancel && <span className="mr-2"><Button variant="secondary" onClick={onCancel}>Cancel</Button></span>}
           <Button type="submit" form={formId} disabled={saving}>{submitLabel}</Button>

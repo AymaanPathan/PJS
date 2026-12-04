@@ -8,7 +8,7 @@
  */
 import { Prisma } from "@prisma/client";
 import {
-  CANCELLED_NOTE, isLiveRequest, isQualityRequestKind, parseScope, requestTargetId, scopeFitsKind, scopeKey,
+  CANCELLED_NOTE, LOAD_REQUEST_KIND, isLiveRequest, isQualityRequestKind, parseScope, requestTargetId, scopeFitsKind, scopeKey,
   type QualityRequestKind, type QualityRequestScope, type QualityRequestStatus, type QualityRequestView,
 } from "@anagroci/contract/domain/qualityRequests";
 import { dryingPhase } from "@anagroci/contract/domain/sunDrying";
@@ -17,7 +17,7 @@ import { ValidationError } from "../domain/validation.js";
 import { dryingRoundName } from "./dryingBatches.js";
 import { submitQualityCheck } from "./qualitySubmissions.js";
 import { siteOf } from "./ids.js";
-import { askQualityProblem, rcnQualityStatus, type MoistureCheckStatus, type MoistureDecision, type RcnQualityStatus } from "@anagroci/contract/domain/rcnReceipt";
+import { askQualityProblem, rcnQualityStatus, type MoistureCheckStatus, type MoistureDecision, type RcnCheckPoint, type RcnQualityStatus } from "@anagroci/contract/domain/rcnReceipt";
 
 type Tx = Prisma.TransactionClient;
 type Db = Tx | typeof prisma;
@@ -94,7 +94,7 @@ export async function openQualityRequest(user: Person, kind: QualityRequestKind,
   return prisma.$transaction(async (tx) => {
     const { warehouse, reference } = await requestTarget(tx, scope);
     if (scope.kind === "load") {
-      const problem = askQualityProblem(await loadQuality(tx, scope.loadId));
+      const problem = askQualityProblem(await loadQuality(tx, scope.loadId, kind === "production_issue" ? "issue" : "intake"));
       // Asked already: the same request again (two clicks, two people), not a refusal.
       if (problem && !(await tx.qualityRequest.findFirst({ where: { kind, scope: scopeKey(scope), status: { in: LIVE } }, select: { id: true } }))) {
         throw new ValidationError(problem);
@@ -202,24 +202,34 @@ export async function listQualityRequests(sites: string[]): Promise<QualityReque
 
 // ── Production loads (30 Nov 2026) ──────────────────────────────────────────────────────────────────────────────────────
 
-/** The load's quality as it stands, its live ask included: what decides whether it can be asked again. */
-async function loadQuality(db: Db, loadId: string): Promise<RcnQualityStatus> {
-  const checks = await db.rcnMoistureCheck.findMany({ where: { rcnReceiptId: loadId }, select: { status: true, decision: true }, orderBy: { id: "asc" } });
-  const asked = await db.qualityRequest.findFirst({ where: { kind: "production_intake", scope: loadKey(loadId), status: { in: LIVE } }, select: { id: true } });
+/** The load's quality at one point as it stands, its live ask included: what decides whether it can be asked again. */
+async function loadQuality(db: Db, loadId: string, point: RcnCheckPoint): Promise<RcnQualityStatus> {
+  const checks = await db.rcnMoistureCheck.findMany({ where: { rcnReceiptId: loadId, point }, select: { status: true, decision: true }, orderBy: { id: "asc" } });
+  const asked = await db.qualityRequest.findFirst({ where: { kind: LOAD_REQUEST_KIND[point], scope: loadKey(loadId), status: { in: LIVE } }, select: { id: true } });
   return rcnQualityStatus(checks.map((c) => ({ status: c.status as MoistureCheckStatus, decision: c.decision as MoistureDecision })), Boolean(asked));
 }
 
-/** The loads' live asks, by load id, as their view carries them. */
-export async function liveLoadRequests(db: Db, loadIds: string[]): Promise<Map<string, { id: number; askedBy: string | null; askedAt: string }>> {
+export type LoadAsk = { id: number; askedBy: string | null; askedAt: string };
+export type LoadAsks = Record<RcnCheckPoint, LoadAsk | null>;
+
+/** The loads' live asks at both points, by load id, as their view carries them. */
+export async function liveLoadRequests(db: Db, loadIds: string[]): Promise<Map<string, LoadAsks>> {
   if (loadIds.length === 0) return new Map();
   const rows = await db.qualityRequest.findMany({
-    where: { kind: "production_intake", scope: { in: loadIds.map(loadKey) }, status: { in: LIVE } },
+    where: { kind: { in: Object.values(LOAD_REQUEST_KIND) }, scope: { in: loadIds.map(loadKey) }, status: { in: LIVE } },
     include: { openedBy: { select: { displayName: true } } },
   });
-  return new Map(rows.map((r) => [r.scope.slice("load:".length), { id: r.id, askedBy: r.openedBy.displayName, askedAt: r.createdAt.toISOString() }]));
+  const out = new Map<string, LoadAsks>();
+  for (const r of rows) {
+    const id = r.scope.slice("load:".length);
+    const asks = out.get(id) ?? { intake: null, issue: null };
+    asks[r.kind === "production_issue" ? "issue" : "intake"] = { id: r.id, askedBy: r.openedBy.displayName, askedAt: r.createdAt.toISOString() };
+    out.set(id, asks);
+  }
+  return out;
 }
 
-/** The load's quality is in: its check approved, or an Admin's own saved. The ask is answered. */
-export async function settleLoadRequest(tx: Tx, loadId: string): Promise<void> {
-  await tx.qualityRequest.updateMany({ where: { kind: "production_intake", scope: loadKey(loadId), status: { in: LIVE } }, data: { status: "used", closedAt: new Date() } });
+/** The load's quality at this point is in: its check approved, or an Admin's own saved. That point's ask is answered. */
+export async function settleLoadRequest(tx: Tx, loadId: string, point: RcnCheckPoint): Promise<void> {
+  await tx.qualityRequest.updateMany({ where: { kind: LOAD_REQUEST_KIND[point], scope: loadKey(loadId), status: { in: LIVE } }, data: { status: "used", closedAt: new Date() } });
 }
