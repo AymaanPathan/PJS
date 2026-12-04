@@ -13,7 +13,7 @@ import { STREAMS, TRUCK_STATUS_LABELS, boilerError, streamLabel, truckError, tru
 import { formatDate, todayIso } from "@anagroci/contract/domain/dateFormat";
 import { MoneyInput } from "../MoneyInput";
 import type { BatchLots, BoilerInput, BoilerReadingView, TruckInput, TruckView } from "@anagroci/contract/types/lots";
-import { PRODUCTION_PAGE_SIZE, dateCol, kgCol, numCol, statusCol, textCol } from "./columns";
+import { PRODUCTION_PAGE_SIZE, dateCol, inDetails, kgCol, numCol, statusCol, textCol } from "./columns";
 import { IconButton } from "../ui/IconButton";
 
 /**
@@ -62,8 +62,8 @@ export function ByProductsPanel({ n, data, can, onChanged }: { n: number; data: 
     textCol("Truck", (t) => t.truckNo, { strong: true }),
     textCol("Taking", (t) => streamLabel(t.stream)),
     kgCol("Net", (t) => t.netKg),
-    textCol("Buyer", (t) => t.buyer, { wrap: true }),
-    textCol("Gate pass", (t) => t.gatePassNo),
+    inDetails(textCol("Buyer", (t) => t.buyer, { wrap: true })),
+    inDetails(textCol("Gate pass", (t) => t.gatePassNo)),
     statusCol("Status", (t) => TRUCK_STATUS_LABELS[t.status], (t) => <Pill tone={t.status === "closed" ? "entry" : "decision"} label={TRUCK_STATUS_LABELS[t.status]} />),
     ...(can.canFloor ? [{
       label: "", align: "right" as const, nowrap: true,
@@ -100,7 +100,7 @@ export function ByProductsPanel({ n, data, can, onChanged }: { n: number; data: 
             <h4 className="text-[13px] font-bold text-warmstone-900">Trucks</h4>
             {can.canFloor && <Button icon="add" onClick={() => setTruck("new")}>A truck is at the gate</Button>}
           </div>
-          {data.trucks.length > 0 && <DataTable pageSize={PRODUCTION_PAGE_SIZE} columns={truckColumns} rows={data.trucks} keyFn={(t) => String(t.id)} />}
+          {data.trucks.length > 0 && <DataTable pageSize={PRODUCTION_PAGE_SIZE} columns={truckColumns} rows={data.trucks} keyFn={(t) => String(t.id)} details={{ title: (t) => `Truck ${t.truckNo}` }} />}
         </div>
         <div className="space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-3">

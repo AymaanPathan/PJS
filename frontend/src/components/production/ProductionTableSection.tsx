@@ -48,8 +48,10 @@ export function ProductionTableBody({ fields, idPrefix, load, onSubmit, submitLa
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [idPrefix]);
 
-  const columns: Column<Row>[] = fields.map((f) => ({
+  // The first five fields on the table, the rest in the row's details: these sheets run to 20+ columns (4 Dec 2026).
+  const columns: Column<Row>[] = fields.map((f, i) => ({
     label: f.n,
+    detail: i >= 5,
     // Every column of a production table is filterable; few distinct values make a checklist, otherwise a text box.
     filter: { value: (row) => { const v = row[f.col]; return v === null || v === undefined ? null : String(v); } },
     render: (row) => {
@@ -60,11 +62,11 @@ export function ProductionTableBody({ fields, idPrefix, load, onSubmit, submitLa
 
   return (
     <div className="space-y-4">
-      {error && <p className="text-[12.5px] text-danger-700">{error}</p>}
-      {loading && <p className="text-[12.5px] text-warmstone-400">Loading…</p>}
+      {error && <p className="text-[12px] text-danger-700">{error}</p>}
+      {loading && <p className="text-[12px] text-warmstone-500">Loading…</p>}
       {!loading && rows.length > 0 && (
         <div className="max-h-96 overflow-y-auto">
-          <DataTable pageSize={PRODUCTION_PAGE_SIZE} columns={columns} rows={rows} keyFn={(r) => String(r.id ?? JSON.stringify(r))} emptyTitle="No rows" />
+          <DataTable pageSize={PRODUCTION_PAGE_SIZE} columns={columns} rows={rows} keyFn={(r) => String(r.id ?? JSON.stringify(r))} emptyTitle="No rows" details={{ title: (r) => String(r.id ?? "Row") }} />
         </div>
       )}
       <details className="text-[13px]">

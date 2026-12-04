@@ -15,7 +15,7 @@ import { canShell } from "@anagroci/contract/domain/cooking";
 import { formatDate, todayIso } from "@anagroci/contract/domain/dateFormat";
 import { SHELLING_KG_FIELDS, nextShellingStep, shellingDayError, shellingDayNotes, shellingFigures, type ShellingDayValues } from "@anagroci/contract/domain/shelling";
 import type { BatchLots, LotView, ShellingDayView } from "@anagroci/contract/types/lots";
-import { PRODUCTION_PAGE_SIZE, dateCol, kgCol, numCol, pctCol } from "./columns";
+import { PRODUCTION_PAGE_SIZE, dateCol, inDetails, kgCol, numCol, pctCol } from "./columns";
 import { IconButton } from "../ui/IconButton";
 
 const pct = (n: number) => `${n.toFixed(2)} %`;
@@ -109,15 +109,15 @@ function DayRecords({ lot, can, onChanged }: { lot: LotView; can: LotPermissions
   const columns: Column<ShellingDayView>[] = [
     dateCol("Date", (d) => d.date),
     kgCol("Input", (d) => Number(d.inputKg)),
-    kgCol("Good kernels", (d) => d.figures.goodKg),
+    inDetails(kgCol("Good kernels", (d) => d.figures.goodKg), "Kernels"),
     kgCol("Final kernels", (d) => d.figures.finalKg, { strong: true }),
-    kgCol("Shell", (d) => d.figures.shellKg),
-    kgCol("Shell dust", (d) => d.figures.shellDustKg),
+    inDetails(kgCol("Shell", (d) => d.figures.shellKg), "Shell"),
+    inDetails(kgCol("Shell dust", (d) => d.figures.shellDustKg), "Shell"),
     { ...pctCol("Yield", (d) => d.figures.yieldPct), render: (d) => pct(d.figures.yieldPct) },
-    { ...pctCol("Realisation", (d) => d.figures.realisationPct), render: (d) => pct(d.figures.realisationPct) },
-    { ...pctCol("Wholes", (d) => d.figures.wholesPct), render: (d) => pct(d.figures.wholesPct) },
-    { ...pctCol("Uncut", (d) => d.figures.uncutPct), render: (d) => pct(d.figures.uncutPct) },
-    numCol("SHOT (lbs)", (d) => d.figures.shotLbs),
+    inDetails({ ...pctCol("Realisation", (d) => d.figures.realisationPct), render: (d) => pct(d.figures.realisationPct) }, "Percentages"),
+    inDetails({ ...pctCol("Wholes", (d) => d.figures.wholesPct), render: (d) => pct(d.figures.wholesPct) }, "Percentages"),
+    inDetails({ ...pctCol("Uncut", (d) => d.figures.uncutPct), render: (d) => pct(d.figures.uncutPct) }, "Percentages"),
+    inDetails(numCol("SHOT (lbs)", (d) => d.figures.shotLbs), "Kernels"),
     ...(can.canFloor ? [{
       label: "", align: "right" as const, nowrap: true,
       render: (d: ShellingDayView) => (
@@ -131,7 +131,7 @@ function DayRecords({ lot, can, onChanged }: { lot: LotView; can: LotPermissions
       <p className="text-[13px] text-warmstone-800">Type the kg in and the kg of each output. The app works out everything else; shell is calculated, not weighed.</p>
       {can.canFloor && lot.leftToShellKg > 0 && <Button icon="add" onClick={() => setAdding(true)}>Enter the day record</Button>}
       {can.canFloor && lot.leftToShellKg <= 0 && <Button variant="secondary" icon="add" onClick={() => setAdding(true)}>Add another day</Button>}
-      {lot.shellingDays.length > 0 && <DataTable pageSize={PRODUCTION_PAGE_SIZE} columns={columns} rows={lot.shellingDays} keyFn={(d) => String(d.id)} />}
+      {lot.shellingDays.length > 0 && <DataTable pageSize={PRODUCTION_PAGE_SIZE} columns={columns} rows={lot.shellingDays} keyFn={(d) => String(d.id)} details={{ title: (d) => `Lot ${lot.code} · ${formatDate(d.date)}` }} />}
       {lot.shellingDays.length > 0 && <Notes notes={lot.shellingDays.at(-1)!.notes} />}
       {error && <p role="alert" className="text-[12px] text-danger-700">{error}</p>}
       {adding && (

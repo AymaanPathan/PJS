@@ -23,12 +23,18 @@ export function dateCol<T>(label: string, get: Get<T, string | null | undefined>
 }
 
 /** Kilograms. Filters by a number range; `strong` for the column the table is about (a total); `zeroAsDash` where 0 means "none". */
-export function kgCol<T>(label: string, get: Get<T, number | null | undefined>, opts: { strong?: boolean; zeroAsDash?: boolean } = {}): Column<T> {
+export function kgCol<T>(
+  label: string,
+  get: Get<T, number | null | undefined>,
+  /** `pending`: the row's figure is not known yet (a net before its day-end weights): shown as "Pending", not "-". */
+  opts: { strong?: boolean; zeroAsDash?: boolean; pending?: (r: T) => boolean } = {},
+): Column<T> {
   return {
     label, align: "right", nowrap: true,
     filter: { value: get, kind: "number" },
     render: (r) => {
       const kg = get(r);
+      if (opts.pending?.(r)) return <span className="text-ambernut-700 font-medium">Pending</span>;
       if (kg === null || kg === undefined || Number.isNaN(kg) || (opts.zeroAsDash && kg === 0)) return "-";
       return opts.strong ? <b className="font-semibold">{formatKg(kg)}</b> : formatKg(kg);
     },
@@ -80,3 +86,11 @@ export function textCol<T>(label: string, get: Get<T, string | null | undefined>
 export function statusCol<T>(label: string, word: Get<T, string>, pill: (row: T) => ReactNode): Column<T> {
   return { label, nowrap: true, filter: { value: word, kind: "select" }, render: pill };
 }
+
+/**
+ * A column kept off the table and shown only in the row's details (DataTable `details`), under `group`: a wide production
+ * table's lesser columns, so the row fits without scrolling sideways (user, 4 Dec 2026).
+ */
+export const inDetails = <T,>(c: Column<T>, group?: string): Column<T> => ({ ...c, detail: true, group });
+/** A column shown on the table and listed under `group` in the row's details. */
+export const grouped = <T,>(c: Column<T>, group: string): Column<T> => ({ ...c, group });

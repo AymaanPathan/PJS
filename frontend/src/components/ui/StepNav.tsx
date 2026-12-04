@@ -22,7 +22,8 @@ const MARK: Record<StepState, string> = {
   later: "bg-warmstone-50 border-dashed border-warmstone-300 text-warmstone-400",
 };
 
-function Mark({ n, state }: { n: number; state: StepState }) {
+/** A step's mark: the same everywhere a list of steps is drawn (this nav, a phase's timeline). */
+export function StepMark({ n, state }: { n: number; state: StepState }) {
   return (
     <span className={`shrink-0 w-7 h-7 rounded-full border-2 flex items-center justify-center text-[11px] font-bold ${MARK[state]}`}>
       {state === "done" ? <span className="material-symbols-outlined text-[16px]">check</span> : state === "waiting" ? <span className="material-symbols-outlined text-[16px]">schedule</span> : n}
@@ -56,7 +57,7 @@ export function StepNav<Id extends string>({ steps, selected, onSelect, layout =
                   on ? "border-brand-700 bg-brand-50" : "border-transparent hover:bg-warmstone-100"
                 } ${vertical ? "" : on ? "" : "border-warmstone-200 bg-white"}`}
               >
-                <Mark n={i + 1} state={s.state} />
+                <StepMark n={i + 1} state={s.state} />
                 <span className="min-w-0">
                   <span className={`block text-[13px] font-semibold ${disabled ? "text-warmstone-400" : on ? "text-brand-800" : "text-warmstone-900"}`}>{s.label}</span>
                   {s.sub && <span className="block text-[11px] text-warmstone-500 truncate">{s.sub}</span>}

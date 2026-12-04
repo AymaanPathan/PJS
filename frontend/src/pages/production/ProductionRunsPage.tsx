@@ -74,12 +74,12 @@ export function ProductionRunsPage() {
         />
       )}
       {logOpen && <WorkbookUploadLog onClose={() => setLogOpen(false)} />}
-      <FilterBar>
-        <input placeholder="Search run ID, name or bin…" value={search.q} onChange={(e) => search.setQ(e.target.value)} className="w-full sm:w-72" />
-      </FilterBar>
       {error && <p role="alert" className="text-[13px] text-danger-700">{error}</p>}
       {!loading && (
-        <DataTable pageSize={PRODUCTION_PAGE_SIZE}
+        <DataTable
+            toolbar={<FilterBar embedded>
+        <input placeholder="Search run ID, name or bin…" value={search.q} onChange={(e) => search.setQ(e.target.value)} className="w-full sm:w-72" />
+            </FilterBar>} pageSize={PRODUCTION_PAGE_SIZE}
           columns={columns}
           rows={search.filtered}
           keyFn={(r) => r.code}

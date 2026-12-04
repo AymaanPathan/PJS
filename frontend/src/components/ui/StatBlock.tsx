@@ -19,12 +19,12 @@ export function StatBlock({
         : "bg-warmstone-50 border-warmstone-200 hover:bg-warmstone-100";
   return (
     <div className={`rounded-xl p-4 border transition-all ${toneCls}`}>
-      <div className="flex items-center justify-between text-xs font-bold text-warmstone-500 stat-label uppercase mb-1">
+      <div className="flex items-center justify-between text-[11px] font-bold tracking-wider text-warmstone-500 stat-label uppercase mb-1">
         <span>{label}</span>
-        <span className="material-symbols-outlined text-[19px] text-brand-700 stat-icon">{icon}</span>
+        <span className="material-symbols-outlined text-[20px] text-brand-700 stat-icon">{icon}</span>
       </div>
       <div className="text-xl font-bold text-warmstone-900 tracking-tight tabular-nums stat-value">{value}</div>
-      {sub && <div className="text-xs text-warmstone-500 mt-0.5 font-medium stat-sub">{sub}</div>}
+      {sub && <div className="text-[12px] text-warmstone-500 mt-0.5 font-medium stat-sub">{sub}</div>}
     </div>
   );
 }

@@ -1,5 +1,7 @@
 import { useMemo, useState, type ReactNode, type KeyboardEvent, type MouseEvent } from "react";
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
+import { buttonClass } from "./Button";
+import { RowDetailsModal } from "./RowDetailsModal";
 import { EmptyState } from "./EmptyState";
 import { usePagination } from "./usePagination";
 import { Pagination } from "./Pagination";
@@ -20,6 +22,11 @@ export interface Column<T> {
   /** Makes the column filterable (a funnel in its header). `render()` returns JSX that can't be read back as
    * text, so say what to filter on: `{ value: (row) => row.status }`, and `kind: "number" | "date"` for ranges. */
   filter?: ColumnFilter<T>;
+  /** Kept off the table and shown only in the row's details (with `details` on the table), so a wide table needs no
+   * sideways scroll (user, 4 Dec 2026). Its filter still works from the details-free columns only. */
+  detail?: boolean;
+  /** The section the column is listed under in the row's details. */
+  group?: string;
 }
 
 interface Props<T> {
@@ -38,6 +45,16 @@ interface Props<T> {
   initialFilters?: Record<string, ActiveFilter>;
   /** Rows per page (default 25). The pager appears once the rows don't fit on one page. */
   pageSize?: number;
+  /** A "Details" button on each row, opening every column of it (the `detail` ones too) in sections. */
+  details?: { title: (row: T) => string; actions?: (row: T, close: () => void) => ReactNode };
+  /** An "Open …" button on each row, to the record's own page; `openLabel` names it ("Open RCN receipt"). Used with
+   * `details` instead of rowHref, so a row has two plain buttons rather than a click that does one of them. */
+  openHref?: (row: T) => string | undefined;
+  openLabel?: string;
+  /** Search and filters drawn inside the table's own box, on top, so they read as the table's (FilterBar embedded). */
+  toolbar?: ReactNode;
+  /** The row picked with onRowClick, when the page shows it below the table: drawn as selected. */
+  selectedKey?: string | null;
 }
 
 /** A click on something that is already interactive inside the row (a link, a button, an input) does its
@@ -45,8 +62,11 @@ interface Props<T> {
 const fromControl = (e: MouseEvent | KeyboardEvent) =>
   e.target instanceof Element && e.target.closest("a,button,input,select,textarea,label") !== null && e.target !== e.currentTarget;
 
-export function DataTable<T>({ columns, rows, keyFn, rowHref, onRowClick, emptyTitle, emptyHint, initialFilters, pageSize }: Props<T>) {
+export function DataTable<T>({ columns: allColumns, rows, keyFn, rowHref, onRowClick, emptyTitle, emptyHint, initialFilters, pageSize, details, openHref, openLabel = "Open", toolbar, selectedKey }: Props<T>) {
   const navigate = useNavigate();
+  const [open, setOpen] = useState<T | null>(null);
+  const columns = details ? allColumns.filter((c) => !c.detail) : allColumns;
+  const hasButtons = Boolean(details || openHref);
   const [active, setActive] = useState<Record<string, ActiveFilter>>(initialFilters ?? {});
   // How each filterable column filters (a checklist, text, a range), decided once per set of rows rather than on every keystroke.
   const kinds = useMemo(() => {
@@ -75,7 +95,13 @@ export function DataTable<T>({ columns, rows, keyFn, rowHref, onRowClick, emptyT
   const hasFilters = Object.keys(kinds).length > 0;
 
   if (rows.length === 0) {
-    return <EmptyState title={emptyTitle ?? "Nothing here yet"} hint={emptyHint} />;
+    if (!toolbar) return <EmptyState title={emptyTitle ?? "Nothing here yet"} hint={emptyHint} />;
+    return (
+      <div className="bg-white border border-warmstone-200 rounded-2xl shadow-xs">
+        {toolbar}
+        <div className="p-4"><EmptyState title={emptyTitle ?? "Nothing here yet"} hint={emptyHint} /></div>
+      </div>
+    );
   }
 
   const actionFor = (row: T): (() => void) | undefined => {
@@ -84,13 +110,16 @@ export function DataTable<T>({ columns, rows, keyFn, rowHref, onRowClick, emptyT
     if (onRowClick) return () => onRowClick(row);
     return undefined;
   };
-  const anyClickable = Boolean(rowHref || onRowClick);
+  const anyClickable = !hasButtons && Boolean(rowHref || onRowClick);
+  const extraCols = (anyClickable || hasButtons) ? 1 : 0;
   const align = (c: Column<T>) => (c.align === "right" ? "text-right" : "text-left");
 
   return (
-    <div className="overflow-x-auto bg-white border border-warmstone-200 rounded-2xl shadow-xs">
+    <div className="bg-white border border-warmstone-200 rounded-2xl shadow-xs">
+      {toolbar}
+      <div className="overflow-x-auto">
       {activeCount > 0 && (
-        <div className="flex items-center justify-between gap-3 px-4 py-2 bg-brand-50/60 border-b border-brand-100 text-[12.5px]">
+        <div className="flex items-center justify-between gap-3 px-4 py-2 bg-brand-50/60 border-b border-brand-100 text-[12px]">
           <span className="text-warmstone-700">
             Showing <b className="tabular-nums">{shownRows.length.toLocaleString()}</b> of <b className="tabular-nums">{rows.length.toLocaleString()}</b>
             {" "}· {activeCount} filter{activeCount === 1 ? "" : "s"} on
@@ -120,23 +149,27 @@ export function DataTable<T>({ columns, rows, keyFn, rowHref, onRowClick, emptyT
               </th>
             ))}
             {anyClickable && <th aria-hidden className="w-8" />}
+            {hasButtons && <th aria-hidden />}
           </tr>
         </thead>
         <tbody>
           {hasFilters && shownRows.length === 0 && (
             <tr>
-              <td colSpan={columns.length + (anyClickable ? 1 : 0)} className="px-4 py-10 text-center text-[13px] text-warmstone-500">
+              <td colSpan={columns.length + extraCols} className="px-4 py-10 text-center text-[13px] text-warmstone-500">
                 No rows match these filters.{" "}
                 <button type="button" onClick={() => filterBy({})} className="font-semibold text-brand-700 hover:text-brand-800">Clear filters</button>
               </td>
             </tr>
           )}
           {page.pageRows.map((row) => {
-            const action = actionFor(row);
+            const action = hasButtons ? undefined : actionFor(row);
+            const href = openHref?.(row);
+            const selected = selectedKey != null && keyFn(row) === selectedKey;
             return (
               <tr
                 key={keyFn(row)}
-                className={`group border-b border-warmstone-100 last:border-0 transition-colors ${
+                aria-current={selected ? "true" : undefined}
+                className={`group border-b border-warmstone-100 last:border-0 transition-colors ${selected ? "bg-brand-50" : ""} ${
                   action ? "cursor-pointer hover:bg-brand-50/40 focus-visible:bg-brand-50/40 outline-none" : "hover:bg-warmstone-50/60"
                 }`}
                 onClick={action ? (e) => { if (!fromControl(e)) action(); } : undefined}
@@ -154,12 +187,37 @@ export function DataTable<T>({ columns, rows, keyFn, rowHref, onRowClick, emptyT
                     {action && <span aria-hidden className="material-symbols-outlined text-[18px] text-warmstone-300 group-hover:text-brand-700 transition-colors">chevron_right</span>}
                   </td>
                 )}
+                {hasButtons && (
+                  <td className="px-4 py-2 text-right align-middle whitespace-nowrap">
+                    <span className="inline-flex gap-2">
+                      {details && (
+                        <button type="button" className={buttonClass("secondary")} onClick={() => setOpen(row)}>
+                          <span className="material-symbols-outlined text-[18px]">visibility</span>Details
+                        </button>
+                      )}
+                      {href && (
+                        <Link to={href} className={buttonClass("secondary")}>
+                          {openLabel}<span className="material-symbols-outlined text-[18px]">arrow_forward</span>
+                        </Link>
+                      )}
+                    </span>
+                  </td>
+                )}
               </tr>
             );
           })}
         </tbody>
       </table>
+      </div>
       <Pagination state={page} />
+      {open && details && (
+        <RowDetailsModal
+          title={details.title(open)}
+          fields={allColumns.filter((c) => c.label).map((c) => ({ label: c.label, value: c.render(open), group: c.group }))}
+          actions={details.actions?.(open, () => setOpen(null)) ?? (openHref?.(open) && <Link to={openHref(open)!} className={buttonClass("primary")}>{openLabel}<span className="material-symbols-outlined text-[18px]">arrow_forward</span></Link>)}
+          onClose={() => setOpen(null)}
+        />
+      )}
     </div>
   );
 }

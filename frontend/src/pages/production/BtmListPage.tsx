@@ -38,7 +38,7 @@ export function BtmListPage() {
   }
 
   const columns: Column<BtmIntake>[] = [
-    { label: "BTM No", render: (r) => <span className="font-mono text-[12.5px] font-semibold">{r.btmNo}</span> },
+    { label: "BTM No", filter: { value: (r) => r.btmNo }, render: (r) => <span className="font-mono text-[12px] font-semibold">{r.btmNo}</span> },
     { label: "Destination Bin", filter: { value: (r) => r.binNo }, render: (r) => r.binNo },
     { label: "Source", filter: { value: (r) => r.source }, render: (r) => r.source ?? "-" },
     { label: "Recorded", filter: { value: (r) => r.createdAt, kind: "date" }, render: (r) => formatDate(r.createdAt) },
@@ -59,7 +59,7 @@ export function BtmListPage() {
         <h3 className="text-[15px] font-bold text-warmstone-900 mb-3">Record a new BTM</h3>
         <div className="grid sm:grid-cols-3 gap-4 items-end">
           <div>
-            <label className="text-[12.5px] font-semibold text-warmstone-700 block mb-1.5">BTM No</label>
+            <label className="text-[12px] font-semibold text-warmstone-700 block mb-1.5">BTM No</label>
             <input
               value={btmNo}
               onChange={(e) => setBtmNo(e.target.value)}
@@ -68,7 +68,7 @@ export function BtmListPage() {
             />
           </div>
           <div>
-            <label className="text-[12.5px] font-semibold text-warmstone-700 block mb-1.5">Destination Bin No</label>
+            <label className="text-[12px] font-semibold text-warmstone-700 block mb-1.5">Destination Bin No</label>
             <input
               value={binNo}
               onChange={(e) => setBinNo(e.target.value)}
@@ -85,12 +85,13 @@ export function BtmListPage() {
             {saving ? "Saving…" : "Record BTM"}
           </button>
         </div>
-        {error && <p className="text-[12.5px] text-danger-700 mt-3">{error}</p>}
+        {error && <p className="text-[12px] text-danger-700 mt-3">{error}</p>}
       </div>
 
       {!loading && (
         <>
-          <FilterBar>
+          <DataTable
+            toolbar={<FilterBar embedded>
             <input
               placeholder="Search BTM No, bin, source…"
               value={search.q}
@@ -98,8 +99,7 @@ export function BtmListPage() {
               className="w-full sm:w-64"
             />
             <DateRangeInputs value={dateFilter.range} onChange={dateFilter.setRange} />
-          </FilterBar>
-          <DataTable pageSize={PRODUCTION_PAGE_SIZE}
+            </FilterBar>} pageSize={PRODUCTION_PAGE_SIZE}
             columns={columns}
             rows={search.filtered}
             keyFn={(r) => r.btmNo}
