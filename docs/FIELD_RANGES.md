@@ -54,3 +54,20 @@ moisture over 100 %, more than the 1,000 g sample) is refused.
 | Gross weight of a pallet (`palletGrossKg`) | **1,700 – 2,900 kg** | 2,960 | 1,799.14 – 2,756.3 | 633.3 – 2,993.1 | 32 | Production RCN Receipts Tally Sheet |
 | Bags on a pallet (`palletBags`) | **22 – 38 bags** | 2,960 | 24 – 35 | 8 – 41 | 27 | Production RCN Receipts Tally Sheet |
 | One weighing of empty pallets (`emptyPalletKg`) | **0 – 800 kg** | 775 | 73.75 – 680.26 | 65.1 – 5,928.4 | 5 | Production RCN Receipts Tally Sheet |
+| Gross issued with the jute bags (one load) (`issueGrossKg`) | **0 – 300,000 kg** | 123 | 22,520.76 – 244,628.65 | 21,406.2 – 271,127.2 | 0 | Factory Warehouse transfer to production |
+| Bags issued to production (one load) (`issueBags`) | **0 – 4,000 bags** | 123 | 300 – 3,293.24 | 300 – 3,655 | 0 | Factory Warehouse transfer to production |
+| Bags in the bin after drying (`issueBagsInStock`) | **0 – 4,000 bags** | 123 | 300 – 3,293.24 | 300 – 3,655 | 0 | Factory Warehouse transfer to production |
+| Average empty jute bag weight (`issueAvgBagKg`) | **0.62 – 0.73 kg** | 124 | 0.63 – 0.71 | 0.62 – 1 | 2 | Factory Warehouse transfer to production |
+| Pallets issued with a load (`issuePallets`) | **0 – 120 pallets** | 120 | 10 – 109.05 | 10 – 122 | 1 | Factory Warehouse transfer to production |
+| Average pallet weight (`issueAvgPalletKg`) | **66 – 80 kg** | 119 | 67.48 – 77.48 | 65.58 – 78.08 | 1 | Factory Warehouse transfer to production |
+| Nut count at issue (`issueNutCount`) | **160 – 205 nuts per kg** | 124 | 164 – 196.77 | 161 – 199 | 0 | Factory Warehouse transfer to production |
+| Good kernel at issue (`issueGkG`) | **205 – 265 g** | 124 | 212.46 – 257.31 | 212 – 260 | 0 | Factory Warehouse transfer to production |
+| Moisture at issue (`issueMoisture`) | **6.5 – 11 %** | 125 | 7.02 – 10.48 | 7 – 91 | 1 | Factory Warehouse transfer to production |
+| Immature at issue (`issueImmatureG`) | **0 – 30 g** | 124 | 3.23 – 23.77 | 3 – 88 | 1 | Factory Warehouse transfer to production |
+| Spotted at issue (`issueSpotG`) | **4 – 24 g** | 124 | 6.46 – 21.77 | 6 – 25 | 1 | Factory Warehouse transfer to production |
+| Rejection at issue (`issueRejectionG`) | **10 – 60 g** | 124 | 14.23 – 51.31 | 13 – 64 | 1 | Factory Warehouse transfer to production |
+| Oil at issue (`issueOilG`) | **0 – 5.5 g** | 124 | 0 – 5 | 0 – 8 | 1 | Factory Warehouse transfer to production |
+| Voids at issue (`issueVoidsG`) | **0 – 45 g** | 124 | 0 – 38.77 | 0 – 41 | 0 | Factory Warehouse transfer to production |
+| Shell at issue (`issueShellG`) | **655 – 715 g** | 124 | 659.92 – 707 | 657 – 707 | 0 | Factory Warehouse transfer to production |
+| Nut count of a silo sample (`siloNutCount`) | **50 – 350 nuts per kg** | 103 | 108.02 – 327.84 | 106 – 328 | 0 | Production silo check (Wholes Manual Calibration) |
+| Weight of a silo sample (`siloSampleG`) | **900 – 2,100 g** | 103 | 1,000 – 2,000 | 1,000 – 5,000 | 1 | Production silo check (Wholes Manual Calibration) |

@@ -42,12 +42,16 @@ YK = ("Bouake RCN Receiving at Factory Report.xlsx", "Bouake Stock Reciving", 6)
 # load's sample). A fourth element names the folder, when it isn't procurement's.
 PT = ("19.RCN Receipts Tally Sheet.xlsx", "Online", 2, PRODUCTION)
 PQ = ("2. Input RCN Quality report.xlsx", "2. Input RCN Quality report", 2, PRODUCTION)
+# The warehouse's side of a load given to production: one row per BTM (and source bin), its net weighed at issue.
+IP = ("Factory Warehouse RCN Transfer to Production Report.xlsx", "Issued to Production Section", 5)
+# The silo check (QC-2): one row per sample from a silo, after sizing. Its visible tab; the hidden Sheet1 is kernels.
+WM = ("24. Wholes Manual Calibration.xlsx", "Sheet2", 3, PRODUCTION)
 # Sheets that end in a grand-total row (no S.No, every column summed): only rows with a serial number are readings.
-NUMBERED = {PT}
+NUMBERED = {PT, IP}
 
 SHORT = {TR: "Truck Reception", WR: "Warehouse Receiving", DB: "Drying Batch", AL: "Warehouse activity Ledger",
          DI: "Bouaké offloading (DISCHARGEMENT)", CH: "Bouaké dispatch (CHARGEMENT)", YK: "Yakro receiving",
-         PT: "Production RCN Receipts Tally Sheet", PQ: "Production Input RCN Quality report"}
+         PT: "Production RCN Receipts Tally Sheet", PQ: "Production Input RCN Quality report", WM: "Production silo check (Wholes Manual Calibration)", IP: "Factory Warehouse transfer to production"}
 
 
 def col(sheet, column, zero_blank=False, kind=None):
@@ -117,6 +121,26 @@ MEASURES = [
     ("palletBags", "Bags on a pallet", "bags", [col(PT, 10, True)]),
     ("emptyPalletKg", "One weighing of empty pallets", "kg", [col(PT, 12, True)]),
     # No dust or voids range: the sheet has them for 24 loads only (BTM 109–130), too few to say what is usual.
+    # The rest of the warehouse's issue (4 Dec 2026, user: the warehouse side of the transfer-to-production report). Its
+    # own sample readings, not production's: they differ on all 104 BTMs both sheets have.
+    ("issueGrossKg", "Gross issued with the jute bags (one load)", "kg", [col(IP, 27, True)]),
+    ("issueBags", "Bags issued to production (one load)", "bags", [col(IP, 20, True)]),
+    ("issueBagsInStock", "Bags in the bin after drying", "bags", [col(IP, 19, True)]),
+    ("issueAvgBagKg", "Average empty jute bag weight", "kg", [col(IP, 21, True)]),
+    ("issuePallets", "Pallets issued with a load", "pallets", [col(IP, 23, True)]),
+    ("issueAvgPalletKg", "Average pallet weight", "kg", [col(IP, 24, True)]),
+    ("issueNutCount", "Nut count at issue", "nuts per kg", [col(IP, 9, True)]),
+    ("issueGkG", "Good kernel at issue", "g", [col(IP, 10, True)]),
+    ("issueMoisture", "Moisture at issue", "%", [col(IP, 11, True)]),
+    ("issueImmatureG", "Immature at issue", "g", [col(IP, 12)]),
+    ("issueSpotG", "Spotted at issue", "g", [col(IP, 13)]),
+    ("issueRejectionG", "Rejection at issue", "g", [col(IP, 14)]),
+    ("issueOilG", "Oil at issue", "g", [col(IP, 15)]),
+    ("issueVoidsG", "Voids at issue", "g", [col(IP, 16)]),
+    ("issueShellG", "Shell at issue", "g", [col(IP, 17, True)]),
+    # The silo check (4 Dec 2026, user: validation on the Check a silo form)
+    ("siloNutCount", "Nut count of a silo sample", "nuts per kg", [col(WM, 5, True)]),
+    ("siloSampleG", "Weight of a silo sample", "g", [col(WM, 6, True)]),
 ]
 
 
