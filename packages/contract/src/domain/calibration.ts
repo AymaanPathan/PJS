@@ -11,6 +11,8 @@
  * tracked as its own total (Nov 2026: "each production run is different"), never one pool across runs.
  * The sizes stay for QC-2 samples, moves by hand and the cooking sheet, which do name a silo.
  */
+import { USUAL_RANGES } from "../data/fieldRanges.js";
+import { numberProblem, type FieldProblem } from "./fieldRules.js";
 
 /**
  * The 9 silos, largest first, as the silo stock report's columns: "Size A++ (>25mm)" … "Size E (18mm)". The QC-2
@@ -125,21 +127,50 @@ export interface SizingCheckValues {
 
 export const DEFAULT_SIZING_SAMPLE_G = "1000";
 
-export function sizingCheckError(v: SizingCheckValues): string | null {
-  if (!(v.date ?? "").trim()) return "A date is required.";
-  if (!isSamplingPoint(v.point)) return "Choose the silo the sample was taken from.";
-  const nut = num(v.nutCount);
-  if (nut !== null && (Number.isNaN(nut) || nut <= 0)) return "Nut count must be a number above 0.";
-  const sample = num(v.sampleG);
-  if (sample === null) return "Enter the sample weight.";
-  if (Number.isNaN(sample) || sample <= 0) return "Sample weight must be a number of grams above 0.";
+/** A field of the silo check form, or "total" for the grams all together. */
+export type SizingField = "date" | "point" | "sampleG" | "nutCount" | "decision" | "total" | SizingGrade;
+
+const hardP = (message: string): FieldProblem => ({ message, soft: false });
+const softP = (message: string): FieldProblem => ({ message, soft: true });
+
+/**
+ * Each field's problem as it is typed (4 Dec 2026, user: "add validation on fields"). Hard only for what can't be saved — a
+ * blank required field, a value that isn't a number, a negative weight; everything else only warns and still saves
+ * (never block a value): outside the usual range of the client's 103 samples (24. Wholes Manual Calibration, Sheet2), a
+ * size heavier than the whole sample, a total that isn't the sample weight, a date after today.
+ */
+export function sizingCheckProblems(v: SizingCheckValues, today: string = new Date().toISOString().slice(0, 10)): Partial<Record<SizingField, FieldProblem>> {
+  const out: Partial<Record<SizingField, FieldProblem>> = {};
+  const date = (v.date ?? "").trim();
+  if (!date) out.date = hardP("A date is required.");
+  else if (date > today) out.date = softP("This date is after today. Please check.");
+  if (!isSamplingPoint(v.point)) out.point = hardP("Choose the silo the sample was taken from.");
+
+  const sampleRaw = (v.sampleG ?? "").trim();
+  const sampleP = sampleRaw ? numberProblem({ positive: true, unit: "g", usual: USUAL_RANGES.siloSampleG }, sampleRaw, "Sample weight") : hardP("Enter the sample weight.");
+  if (sampleP) out.sampleG = sampleP;
+  const nutP = numberProblem({ integer: true, positive: true, unit: "nuts per kg", usual: USUAL_RANGES.siloNutCount }, v.nutCount, "Nut count");
+  if (nutP) out.nutCount = nutP;
+
+  const sample = sampleP && !sampleP.soft ? null : num(v.sampleG);
   for (const g of SIZING_GRADES) {
+    const p = numberProblem({ min: 0, unit: "g" }, v.grams?.[g], sizingGradeLabel(g));
+    if (p) { out[g] = p; continue; }
     const n = num(v.grams?.[g]);
-    if (n !== null && (Number.isNaN(n) || n < 0)) return `${sizingGradeLabel(g)} must be a number of grams, 0 or more.`;
+    if (n !== null && sample !== null && n > sample) out[g] = softP(`More than the whole ${fmt(sample)} g sample. Please check.`);
   }
-  if (sizingGramsTotal(v.grams ?? {}) <= 0) return "Enter the grams found in each size.";
-  if (v.decision !== "ok" && v.decision !== "fail") return "Choose OK or Fail.";
-  return null;
+  const total = sizingGramsTotal(v.grams ?? {});
+  if (total <= 0) out.total = hardP("Enter the grams found in each size.");
+  else if (sample !== null && Math.abs(total - sample) > 0.0001) out.total = softP(`The grams add up to ${fmt(total)} g, not the ${fmt(sample)} g sample.`);
+  if (v.decision !== "ok" && v.decision !== "fail") out.decision = hardP("Choose OK or Fail.");
+  return out;
+}
+
+/** Why the check can't be saved, or null: the first hard problem, in the form's order. */
+export function sizingCheckError(v: SizingCheckValues): string | null {
+  const p = sizingCheckProblems(v);
+  const order: SizingField[] = ["date", "point", "sampleG", "nutCount", ...SIZING_GRADES, "total", "decision"];
+  return order.map((k) => p[k]).find((x) => x && !x.soft)?.message ?? null;
 }
 
 /**
@@ -254,41 +285,71 @@ export interface SiloPool {
   stockKg: number;
 }
 
-/** "Silo stock = opening + calibrated in − cooked". Opening is 0: the app's silos start empty. */
-export function siloPool(loads: { kg: number }[], cooks: { sizes: SizeValues }[] = []): SiloPool {
+/**
+ * "Silo stock = opening + calibrated in − cooked". Opening is 0: the app's silos start empty. Cooked is each Lot's kg out
+ * of the silos (cooking.ts lotCookFigures: its cooker loads and adjusted quantity).
+ */
+export function siloPool(loads: { kg: number }[], cooks: { kg: number }[] = []): SiloPool {
   const inKg = kg2(loads.reduce((n, l) => n + l.kg, 0));
-  const cookedKg = kg2(cooks.reduce((n, c) => n + sizesTotal(c.sizes), 0));
+  const cookedKg = kg2(cooks.reduce((n, c) => n + c.kg, 0));
   return { inKg, cookedKg, stockKg: kg2(inKg - cookedKg) };
 }
 
-/**
- * "5. Calibrated RCN Silos Stock report", one row per day: opening + calibrated in − cooked = closing. Calculated from
- * the loads and cooking rows, so it can't drift from the silo stock above. A move by hand shifts nuts between silos
- * and leaves the total alone (the report's "Adjusted qty"), so it shows in `movedKg`, not in closing.
- */
-export interface SiloDay {
+/** RCN into the silos: a "Send to silos" from a production bin, or a load with its own final weight (no production bin). */
+export interface SiloIn {
   date: string;
+  batchCode: string;
+  factoryBin: string | null;
+  kg: number;
+}
+
+/** A Lot's cooking on one day (cooking.ts CookDay, with the Lot it belongs to). */
+export interface SiloCook {
+  date: string;
+  batchCode: string;
+  lotCode: string;
+  factoryBin: string | null;
+  sizes: Record<SiloSize, number>;
+  cookedKg: number;
+  adjustedKg: number;
+}
+
+/**
+ * A line of "5. Calibrated RCN Silos Stock report": the Excel writes one line for each lot of RCN sized into the silos and
+ * one for each Lot cooked (its kg per size, Adjusted qty, Batch No and BIN No), each carrying the running stock.
+ */
+export interface SiloStockLine {
+  date: string;
+  kind: "in" | "cook";
+  batchCode: string;
+  factoryBin: string | null;
+  lotCode: string | null;
   openingKg: number;
   inKg: number;
+  sizes: Record<SiloSize, number>;
   cookedKg: number;
-  movedKg: number;
+  adjustedKg: number;
   closingKg: number;
 }
 
-export function siloDailyStock(
-  loads: { date: string; kg: number }[],
-  moves: { date: string; kg: string }[],
-  cooks: { date: string; sizes: SizeValues }[] = [],
-): SiloDay[] {
-  const dates = [...new Set([...loads.map((l) => l.date), ...moves.map((m) => m.date), ...cooks.map((c) => c.date)])].sort();
+const noSizes = (): Record<SiloSize, number> => Object.fromEntries(SILO_SIZE_KEYS.map((k) => [k, 0])) as Record<SiloSize, number>;
+
+/**
+ * The report's lines, oldest first: closing = opening + sized in − cooked − adjusted, the next line's opening. On one day
+ * the RCN sized in comes before the Lots cooked, as in the Excel. Given one run's movements it is that run's report; given
+ * every run's, the factory's single running total, as the Excel keeps it. A manual move between silos isn't a line: it
+ * leaves the total alone.
+ */
+export function siloStockLines(ins: SiloIn[], cooks: SiloCook[]): SiloStockLine[] {
+  const events = [
+    ...ins.map((i, n) => ({ order: [i.date, 0, n] as const, line: { date: i.date, kind: "in" as const, batchCode: i.batchCode, factoryBin: i.factoryBin, lotCode: null, inKg: kg2(i.kg), sizes: noSizes(), cookedKg: 0, adjustedKg: 0 } })),
+    ...cooks.map((c, n) => ({ order: [c.date, 1, n] as const, line: { date: c.date, kind: "cook" as const, batchCode: c.batchCode, factoryBin: c.factoryBin, lotCode: c.lotCode, inKg: 0, sizes: c.sizes, cookedKg: kg2(c.cookedKg), adjustedKg: kg2(c.adjustedKg) } })),
+  ].sort((x, y) => x.order[0].localeCompare(y.order[0]) || x.order[1] - y.order[1] || x.order[2] - y.order[2]);
   let closing = 0;
-  return dates.map((date) => {
-    const inKg = kg2(loads.filter((l) => l.date === date).reduce((n, l) => n + l.kg, 0));
-    const cookedKg = kg2(cooks.filter((c) => c.date === date).reduce((n, c) => n + sizesTotal(c.sizes), 0));
-    const movedKg = kg2(moves.filter((m) => m.date === date).reduce((n, m) => n + (num(m.kg) || 0), 0));
+  return events.map(({ line }) => {
     const openingKg = closing;
-    closing = kg2(openingKg + inKg - cookedKg);
-    return { date, openingKg, inKg, cookedKg, movedKg, closingKg: closing };
+    closing = kg2(openingKg + line.inKg - line.cookedKg - line.adjustedKg);
+    return { ...line, openingKg, closingKg: closing };
   });
 }
 

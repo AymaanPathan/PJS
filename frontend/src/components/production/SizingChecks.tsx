@@ -4,13 +4,13 @@ import { ReviewBar } from "./ReviewBar";
 import { StepCard } from "./StepCard";
 import { Button } from "../ui/Button";
 import { DateInput } from "../ui/DateInput";
-import { Field, Input, Select, inputClass } from "../ui/Input";
+import { Field, Input, ProblemText, Select, inputClass } from "../ui/Input";
 import { Modal } from "../ui/Modal";
 import { Pill } from "../ui/Pill";
 import { api, ApiError } from "../../repository/api";
 import {
   CORRECT_SIZE_TARGET_PCT, DEFAULT_SIZING_SAMPLE_G, SILO_SIZES, SIZING_DECISION_LABELS, SIZING_GRADES, correctSizePct, isSamplingPoint, largestOtherGrade, manualCalibrationError,
-  samplingPointLabel, siloLabel, silosWaiting, sizingCheckError, sizingGradeLabel, sizingGramsTotal, type SiloSize, type SizingDecision,
+  samplingPointLabel, siloLabel, silosWaiting, sizingCheckError, sizingCheckProblems, sizingGradeLabel, type SizingField, sizingGramsTotal, type SiloSize, type SizingDecision,
 } from "@anagroci/contract/domain/calibration";
 import { formatDate, formatDateTime, todayIso } from "@anagroci/contract/domain/dateFormat";
 import type { BatchCalibration, ManualCalibrationInput, SizingCheck, SizingCheckInput } from "@anagroci/contract/types/calibration";
@@ -69,7 +69,12 @@ function SizingForm({ batch, point: startPoint, direct, onSaved }: { batch: Batc
   const [v, setV] = useState<SizingCheckInput>({ batchCode: batch.code, date: todayIso(), point: startPoint, sampleG: DEFAULT_SIZING_SAMPLE_G, grams: {} });
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [tried, setTried] = useState(false);
   const set = (key: keyof SizingCheckInput) => (e: { target: { value: string } }) => setV((p) => ({ ...p, [key]: e.target.value }));
+  // Each field's problem under it (contract sizingCheckProblems): a typed value is judged at once, a blank one once Save is pressed.
+  const problems = sizingCheckProblems(v);
+  const typed = (raw: string | undefined) => tried || (raw ?? "").trim() !== "";
+  const show = (k: SizingField, raw?: string) => (typed(raw) ? problems[k] : undefined);
 
   const point = isSamplingPoint(v.point) ? v.point : null;
   const grams = v.grams ?? {};
@@ -79,8 +84,8 @@ function SizingForm({ batch, point: startPoint, direct, onSaved }: { batch: Batc
 
   async function submit(e: FormEvent) {
     e.preventDefault();
-    const problem = sizingCheckError(v);
-    if (problem) return setError(problem);
+    setTried(true);
+    if (sizingCheckError(v)) return;
     setSaving(true);
     setError(null);
     try {
@@ -95,7 +100,7 @@ function SizingForm({ batch, point: startPoint, direct, onSaved }: { batch: Batc
   return (
     <form onSubmit={submit} className="space-y-5">
       <div className="grid sm:grid-cols-2 gap-3">
-        <Field label="Which silo did the sample come from?">
+        <Field label="Which silo did the sample come from?" problem={tried ? problems.point : undefined}>
           <Select value={v.point ?? ""} onChange={set("point")}>
             <option value="">Choose a silo…</option>
             {/* Every silo: only the silos' total is known, not which of them holds nuts. */}
@@ -103,9 +108,9 @@ function SizingForm({ batch, point: startPoint, direct, onSaved }: { batch: Batc
             <option value="received">{samplingPointLabel("received")}</option>
           </Select>
         </Field>
-        <Field label="Date"><DateInput value={v.date ?? ""} onChange={(d) => setV((p) => ({ ...p, date: d }))} className={inputClass} /></Field>
-        <Field label="Sample weight (g)"><Input numeric value={v.sampleG ?? ""} onChange={set("sampleG")} /></Field>
-        <Field label="Nut count per kg (optional)"><Input numeric value={v.nutCount ?? ""} onChange={set("nutCount")} /></Field>
+        <Field label="Date" problem={show("date", v.date)}><DateInput value={v.date ?? ""} onChange={(d) => setV((p) => ({ ...p, date: d }))} className={inputClass} /></Field>
+        <Field label="Sample weight (g)" problem={show("sampleG", v.sampleG)}><Input numeric value={v.sampleG ?? ""} onChange={set("sampleG")} /></Field>
+        <Field label="Nut count per kg (optional)" problem={show("nutCount", v.nutCount)}><Input numeric value={v.nutCount ?? ""} onChange={set("nutCount")} /></Field>
         <Field label="Bin the nuts came from (optional)">
           <Select value={v.binCode ?? ""} onChange={set("binCode")}>
             <option value="">-</option>
@@ -118,14 +123,13 @@ function SizingForm({ batch, point: startPoint, direct, onSaved }: { batch: Batc
         <legend className="block text-[13px] font-bold text-warmstone-900 mb-3">How many grams of each size did you find?</legend>
         <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
           {SIZING_GRADES.map((g) => (
-            <Field key={g} label={<span className={g === point ? "text-brand-700 font-bold" : ""}>{sizingGradeLabel(g)}{g === point ? " · this silo" : ""}</span>}>
+            <Field key={g} label={<span className={g === point ? "text-brand-700 font-bold" : ""}>{sizingGradeLabel(g)}{g === point ? " · this silo" : ""}</span>} problem={show(g, grams[g])}>
               <Input numeric value={grams[g] ?? ""} onChange={(e) => setV((p) => ({ ...p, grams: { ...p.grams, [g]: e.target.value } }))} />
             </Field>
           ))}
         </div>
-        <p className="text-[12px] text-warmstone-500 mt-2 tabular-nums">
-          Total {total.toLocaleString("en-US")} g of {v.sampleG || 0} g.{total > 0 && String(total) !== (v.sampleG ?? "").trim() ? " The total should match the sample weight." : ""}
-        </p>
+        <p className="text-[12px] text-warmstone-500 mt-2 tabular-nums">Total {total.toLocaleString("en-US")} g of {v.sampleG || 0} g.</p>
+        {(tried || total > 0) && problems.total && <ProblemText problem={problems.total} />}
       </fieldset>
 
       <p className={`text-[15px] font-bold tabular-nums ${low ? "text-danger-700" : "text-warmstone-900"}`}>
@@ -142,12 +146,13 @@ function SizingForm({ batch, point: startPoint, direct, onSaved }: { batch: Batc
                 <input type="radio" name="sizing-decision" className="mt-0.5" checked={on} onChange={() => setV((p) => ({ ...p, decision: d }))} />
                 <span>
                   <span className="block font-semibold text-[13px] text-warmstone-900">{d === "ok" ? "OK" : "Fail"}</span>
-                  <span className="block text-[12px] text-warmstone-500">{d === "ok" ? "The silo holds the right size." : "The nuts must be moved to the right silo."}</span>
+                  <span className="block text-[12px] text-warmstone-500">{d === "ok" ? "The silo holds the right size." : "The silo doesn't hold the right size."}</span>
                 </span>
               </label>
             );
           })}
         </div>
+        {tried && problems.decision && <ProblemText problem={problems.decision} />}
       </div>
 
       {error && <p role="alert" className="text-[12px] text-danger-700">{error}</p>}

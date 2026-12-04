@@ -115,7 +115,7 @@ describe("Intake & Calibration, one stage", () => {
     // Not more than the production bin holds, and not by the warehouse team.
     const tooMuch = await call("pi", "POST", `/api/production/batches/${BATCH}/take-outs`, { date: "2026-07-25", factoryBin: "ANA-01", kg: "136723" });
     expect(tooMuch.statusCode).toBe(422);
-    expect(tooMuch.json().error).toMatch(/^Production bin ANA-01 holds 136,722.5 kg, less than the 136,723 kg taken out/);
+    expect(tooMuch.json().error).toMatch(/^Production bin ANA-01 holds 136,722.5 kg, less than the 136,723 kg sent to the silos/);
     expect((await call("wi", "POST", `/api/production/batches/${BATCH}/take-outs`, { date: "2026-07-25", factoryBin: "ANA-01", kg: "1" })).statusCode).toBe(403);
     expect((await call("wi", "GET", `/api/production/batches/${BATCH}/production-bins`)).statusCode).toBe(403);
     const out = await call("pi", "POST", `/api/production/batches/${BATCH}/take-outs`, { date: "2026-07-25", factoryBin: "ANA-01", kg: String(TO_SILOS) });
@@ -124,7 +124,7 @@ describe("Intake & Calibration, one stage", () => {
     expect((await calibration()).silos).toEqual({ inKg: TO_SILOS, cookedKg: 0, stockKg: TO_SILOS });
     const texts = (await call("pi", "GET", `/api/production/batches/${BATCH}`)).json().history.map((h: { text: string }) => h.text);
     expect(texts).toContain("Day-end weights of production bin ANA-01 on 2026-07-25: empty pallets 2,000 kg, dust 1,250 kg, voids 8 kg");
-    expect(texts).toContain("136,722.5 kg taken out of production bin ANA-01 for calibration (2026-07-25)");
+    expect(texts).toContain("136,722.5 kg sent from production bin ANA-01 to the silos (2026-07-25)");
   });
 
   it("a correction to a weighed load moves the production bin with it, never the kg already taken into the silos", async () => {
@@ -223,17 +223,17 @@ describe("QC-2 sizing check and manual calibration (Phase 2, steps 3–4)", () =
     expect(other.siloChecks.Ap.checkId).toBe(checkId);
     // The silo kg are not shared: each run's stock is only what its own weighed loads put in.
     expect(other.silos).toEqual({ inKg: 0, cookedKg: 0, stockKg: 0 });
-    expect(other.daily).toEqual([]);
+    expect(other.siloLines).toEqual([]);
   });
 
-  it("reports the silos day by day, closing on the same total as the silo stock", async () => {
+  it("reports the silos line by line, closing on the same total as the silo stock; a move by hand is no line", async () => {
     const cal = await calibration();
-    expect(cal.daily.map((d: { date: string; openingKg: number; inKg: number; closingKg: number }) => [d.date, d.openingKg, d.inKg, d.closingKg])).toEqual([
-      ["2026-07-25", 0, TO_SILOS, TO_SILOS],
-      ["2026-08-28", TO_SILOS, 0, TO_SILOS],
+    expect(cal.siloLines.map((d: { date: string; kind: string; openingKg: number; inKg: number; closingKg: number }) => [d.date, d.kind, d.openingKg, d.inKg, d.closingKg])).toEqual([
+      ["2026-07-25", "in", 0, TO_SILOS, TO_SILOS],
     ]);
-    expect(cal.daily[1].movedKg).toBe(500);
-    expect(cal.daily.at(-1).closingKg).toBe(cal.silos.stockKg);
+    expect(cal.siloLines.at(-1).closingKg).toBe(cal.silos.stockKg);
+    const factory = (await call("pi", "GET", "/api/production/silo-stock")).json();
+    expect(factory.lines.some((l: { batchCode: string }) => l.batchCode === cal.siloLines[0].batchCode)).toBe(true);
   });
 
   it("an Incharge's own check is approved as saved, and the batch history reads both checks", async () => {

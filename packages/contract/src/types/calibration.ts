@@ -1,4 +1,4 @@
-import type { SamplingPoint, SiloCheck, SiloDay, SiloPool, SiloSize, SizingDecision, SizingGrams } from "../domain/calibration.js";
+import type { SamplingPoint, SiloCheck, SiloPool, SiloStockLine, SiloSize, SizingDecision, SizingGrams } from "../domain/calibration.js";
 import type { MoistureCheckStatus } from "../domain/rcnReceipt.js";
 
 /** Kg moved by hand from one silo to another after a failed QC-2 (Phase 2, step 4). */
@@ -50,8 +50,13 @@ export interface BatchCalibration {
    * silo needs fixing from whichever batch page is open.
    */
   sizingChecks: SizingCheck[];
-  /** This run's silo stock day by day, oldest first: "5. Calibrated RCN Silos Stock report". */
-  daily: SiloDay[];
+  /** This run's "5. Calibrated RCN Silos Stock report", oldest line first. */
+  siloLines: SiloStockLine[];
+}
+
+/** "5. Calibrated RCN Silos Stock report" for the whole factory: every run, one running total, as the Excel keeps it. */
+export interface SiloStockReport {
+  lines: SiloStockLine[];
 }
 
 export interface SizingCheckInput {

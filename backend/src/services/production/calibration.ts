@@ -11,14 +11,15 @@
 import type { Prisma } from "@prisma/client";
 import { canRunProduction } from "@anagroci/contract/data/roles";
 import { isIsoDate } from "@anagroci/contract/domain/dateFormat";
+import { cookerLoad, lotCookFigures } from "@anagroci/contract/domain/cooking";
 import {
-  SIZING_GRADES, correctSizePct, manualCalibrationError, siloChecks, siloDailyStock, siloLabel, siloPool, sizingCheckError, sizingCheckNotes,
-  isSiloSize, type SamplingPoint, type SiloSize, type SizingDecision, type SizingGrams,
+  SIZING_GRADES, correctSizePct, manualCalibrationError, siloChecks, siloLabel, siloPool, siloStockLines, sizingCheckError, sizingCheckNotes,
+  isSiloSize, type SamplingPoint, type SiloCook, type SiloIn, type SiloSize, type SizingDecision, type SizingGrams,
 } from "@anagroci/contract/domain/calibration";
 import type { MoistureCheckStatus } from "@anagroci/contract/domain/rcnReceipt";
 import { runFacts, weighingsOf } from "./productionBins.js";
 import type {
-  BatchCalibration, ManualCalibration, ManualCalibrationInput, SizingCheck, SizingCheckInput,
+  BatchCalibration, ManualCalibration, SiloStockReport, ManualCalibrationInput, SizingCheck, SizingCheckInput,
 } from "@anagroci/contract/types/calibration";
 import { prisma } from "../../db.js";
 import { runLabel, runWhere } from "./batches.js";
@@ -33,32 +34,38 @@ const gramColumns = (grams: SizingGrams | undefined) =>
 // ── Silo stock ──────────────────────────────────────────────────────────────────────────────────
 
 /**
- * One production run's silo movements: in, what was taken out of its production bins for calibration (1 Dec 2026), and a load
- * with its own final weight (before then, or from the tally sheet) at net − dust − voids on its date; out, its own Lots'
- * cooking. Each run's stock is its own (Nov 2026, the client: "each production run is different"), so one run can never cook
- * nuts another run brought.
+ * Production runs' silo movements: in, what was taken out of their production bins for calibration (1 Dec 2026), and a load
+ * with its own final weight (before then, or from the tally sheet) at net − dust − voids on its date; out, their own Lots'
+ * cooking, day by day. Each run's stock is its own (Nov 2026, the client: "each production run is different"), so one run can
+ * never cook nuts another run brought; every run together is the factory's single total, as the client's report keeps it.
  */
-async function siloMovements(tx: Tx | typeof prisma, site: string, batchCode: string) {
-  const [facts, moves, cooks] = await Promise.all([
-    tx.productionBatch.count({ where: { code: batchCode, warehouse: site } }).then((n) => (n ? runFacts(tx, [batchCode]) : runFacts(tx, []))),
-    tx.manualCalibration.findMany({ where: { sizingCheck: { batchCode, batch: { warehouse: site } } } }),
-    tx.lotCookRun.findMany({ where: { lot: { batchCode, batch: { warehouse: site } } } }),
+export async function siloMovements(tx: Tx | typeof prisma, site: string, batchCodes: string[]): Promise<{ ins: SiloIn[]; cooks: SiloCook[] }> {
+  const runs = await tx.productionBatch.findMany({ where: { code: { in: batchCodes }, warehouse: site }, select: { code: true } });
+  const codes = runs.map((r) => r.code);
+  const [facts, lots] = await Promise.all([
+    runFacts(tx, codes),
+    tx.factoryLot.findMany({
+      where: { batchCode: { in: codes } },
+      orderBy: { code: "asc" },
+      select: { code: true, batchCode: true, factoryBin: true, runs: true, entries: { where: { kind: "cooker_log", status: { not: "rejected" } }, select: { date: true, values: true } } },
+    }),
   ]);
   const weighings = weighingsOf(facts);
   return {
-    loads: [
-      ...facts.loads.filter((l) => weighings.get(l.id)?.source === "load").map((l) => ({ batchCode, date: l.date, kg: weighings.get(l.id)!.toSilosKg })),
-      ...facts.takeOuts.map((t) => ({ batchCode, date: t.date, kg: Number(t.kg) || 0 })),
+    ins: [
+      ...facts.loads.filter((l) => weighings.get(l.id)?.source === "load").map((l) => ({ batchCode: l.batchCode, factoryBin: null, date: l.date, kg: weighings.get(l.id)!.toSilosKg })),
+      ...facts.takeOuts.map((t) => ({ batchCode: t.batchCode, factoryBin: t.factoryBin, date: t.date, kg: Number(t.kg) || 0 })),
     ],
-    moves,
-    cooks: cooks.map((c) => ({ date: c.date, sizes: runSizes(c) })),
+    cooks: lots.flatMap((l) => lotCookFigures(l.runs.map((r) => ({ date: r.date, sizes: runSizes(r), adjustedKg: r.adjustedKg })), l.entries.map(cookerLoad)).cookDays
+      .map((d) => ({ ...d, batchCode: l.batchCode, lotCode: l.code, factoryBin: l.factoryBin }))),
   };
 }
 
+const poolOf = ({ ins, cooks }: { ins: SiloIn[]; cooks: SiloCook[] }) => siloPool(ins, cooks.map((c) => ({ kg: c.cookedKg + c.adjustedKg })));
+
 /** The run's kg in the silos now: what Phase 3 may cook from for that run. */
 export async function siloStockKg(tx: Tx, site: string, batchCode: string): Promise<number> {
-  const { loads, cooks } = await siloMovements(tx, site, batchCode);
-  return siloPool(loads, cooks).stockKg;
+  return poolOf(await siloMovements(tx, site, [batchCode])).stockKg;
 }
 
 /**
@@ -222,13 +229,20 @@ export async function batchCalibration(site: string, runRef: string): Promise<Ba
   const batch = await prisma.productionBatch.findFirst({ where: runWhere(site, runRef), select: { code: true } });
   if (!batch) return null;
   const batchCode = batch.code;
-  const [{ loads, moves, cooks }, siteChecks] = await Promise.all([siloMovements(prisma, site, batchCode), listSizingChecks(site)]);
+  const [moves, siteChecks] = await Promise.all([siloMovements(prisma, site, [batchCode]), listSizingChecks(site)]);
   const standing = siloChecks(siteChecks.map((c) => ({ ...c, moves: c.manualCalibrations.length })));
   const stillDeciding = new Set(Object.values(standing).filter((c) => c.state === "failed" || c.state === "re_sized").map((c) => c.checkId));
   return {
-    silos: siloPool(loads, cooks),
+    silos: poolOf(moves),
     siloChecks: standing,
     sizingChecks: siteChecks.filter((c) => c.batchCode === batchCode || stillDeciding.has(c.id)).reverse(),
-    daily: siloDailyStock(loads, moves, cooks),
+    siloLines: siloStockLines(moves.ins, moves.cooks),
   };
+}
+
+/** "5. Calibrated RCN Silos Stock report" for the whole factory: every production run's lines on one running total. */
+export async function siloStockReport(site: string): Promise<SiloStockReport> {
+  const runs = await prisma.productionBatch.findMany({ where: { warehouse: site }, select: { code: true } });
+  const { ins, cooks } = await siloMovements(prisma, site, runs.map((r) => r.code));
+  return { lines: siloStockLines(ins, cooks) };
 }

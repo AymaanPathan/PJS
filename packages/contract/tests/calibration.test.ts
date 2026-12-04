@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  correctSizePct, largestOtherGrade, manualCalibrationError, nextCalibrationStep, samplingPointFromWord, siloChecks, siloDailyStock, siloFromWord, siloPool, silosWaiting, sizingCheckError, sizingCheckNotes, sizingGradePct,
+  correctSizePct, largestOtherGrade, manualCalibrationError, nextCalibrationStep, samplingPointFromWord, siloChecks, siloStockLines, siloFromWord, siloPool, silosWaiting, sizingCheckError, sizingCheckNotes, sizingCheckProblems, sizingGradePct,
 } from "../src/domain/calibration.js";
 import { cookRunError } from "../src/domain/cooking.js";
 import { RCN_STAGES, rcnReceiptStages, rcnReceiptStatus } from "../src/domain/rcnReceipt.js";
@@ -88,9 +88,9 @@ describe("what Intake hands over", () => {
 });
 
 describe("silo stock, as one total", () => {
-  it("is calibrated in − cooked; cooking's kg per size count only as their total", () => {
+  it("is calibrated in − cooked; cooking counts only as its total", () => {
     // BTM 1001's two receipts, 48,699.15 kg each into the silos (4. Calibration Process report).
-    const pool = siloPool([{ kg: 48_699.15 }, { kg: 48_699.15 }], [{ sizes: { A: "20000", B: "5000.3" } }]);
+    const pool = siloPool([{ kg: 48_699.15 }, { kg: 48_699.15 }], [{ kg: 20_000 }, { kg: 5000.3 }]);
     expect(pool).toEqual({ inKg: 97_398.3, cookedKg: 25_000.3, stockKg: 72_398 });
   });
 
@@ -133,23 +133,28 @@ describe("the silo stock report, day by day (report 5)", () => {
     { date: "2026-04-24", kg: 33_665.7 },
   ];
 
-  it("carries each day's closing into the next day's opening, as the client's report does", () => {
-    const days = siloDailyStock(loads, []);
-    expect(days.map((d) => [d.date, d.openingKg, d.inKg, d.closingKg])).toEqual([
+  const ins = loads.map((l) => ({ ...l, batchCode: "RUN-1", factoryBin: null }));
+  const none = { App: 0, Ap: 0, A: 0, AB: 0, B: 0, BC: 0, C: 0, D: 0, E: 0 };
+
+  it("writes a line per lot sized in, each carrying the stock on, as the client's report does (23-24 Apr)", () => {
+    const lines = siloStockLines(ins, []);
+    expect(lines.map((d) => [d.date, d.openingKg, d.inKg, d.closingKg])).toEqual([
       ["2026-04-23", 0, 17_957.2, 17_957.2],
-      ["2026-04-24", 17_957.2, 64_398.75, 82_355.95],
+      ["2026-04-24", 17_957.2, 30_733.05, 48_690.25],
+      ["2026-04-24", 48_690.25, 33_665.7, 82_355.95],
     ]);
   });
 
-  it("a move by hand shows on its day, on a day of its own if need be, and changes no total", () => {
-    const days = siloDailyStock(loads, [{ date: "2026-04-25", kg: "500" }]);
-    expect(days[2]).toEqual({ date: "2026-04-25", openingKg: 82_355.95, inKg: 0, cookedKg: 0, movedKg: 500, closingKg: 82_355.95 });
+  it("puts a day's RCN sized in before its Lots cooked, and takes the adjusted quantity out too", () => {
+    const cook = { date: "2026-04-24", batchCode: "RUN-1", lotCode: "ANG26D01", factoryBin: "ANA-01", sizes: { ...none, A: 900 }, cookedKg: 900, adjustedKg: 100 };
+    const lines = siloStockLines(ins, [cook]);
+    expect(lines.map((d) => d.kind)).toEqual(["in", "in", "in", "cook"]);
+    expect(lines[3]).toMatchObject({ lotCode: "ANG26D01", factoryBin: "ANA-01", openingKg: 82_355.95, closingKg: 81_355.95 });
   });
 
   it("always closes on the same total as the silo stock", () => {
-    const cooks = [{ date: "2026-04-25", sizes: { A: "1000.5" } }];
-    const days = siloDailyStock(loads, [{ date: "2026-04-24", kg: "12.5" }], cooks);
-    expect(days.at(-1)!.closingKg).toBeCloseTo(siloPool(loads, cooks).stockKg, 2);
+    const cooks = [{ date: "2026-04-25", batchCode: "RUN-1", lotCode: "L", factoryBin: null, sizes: none, cookedKg: 1000.5, adjustedKg: 12.5 }];
+    expect(siloStockLines(ins, cooks).at(-1)!.closingKg).toBeCloseTo(siloPool(loads, [{ kg: 1013 }]).stockKg, 2);
   });
 });
 
@@ -164,5 +169,29 @@ describe("a silo as a workbook writes it", () => {
   it("reads the report's words and the QC-2 sheet's", () => {
     expect([siloFromWord("A++"), siloFromWord(" a+ "), siloFromWord("DE"), siloFromWord("E"), siloFromWord("Z")]).toEqual(["App", "Ap", "E", "E", null]);
     expect([samplingPointFromWord("Received RCN"), samplingPointFromWord("Before Calibration"), samplingPointFromWord("AB"), samplingPointFromWord("")]).toEqual(["received", "received", "AB", null]);
+  });
+});
+
+describe("the Check a silo form, field by field (4 Dec 2026)", () => {
+  const ok = { date: "2026-08-28", point: "App", sampleG: "1000", nutCount: "115", grams: { App: "727", Ap: "224", A: "49" }, decision: "ok" };
+  it("has no problem on a real row of the client's sheet", () => {
+    expect(sizingCheckProblems(ok, "2026-12-04")).toEqual({});
+  });
+  it("holds back only what can't be saved, and says which field", () => {
+    const p = sizingCheckProblems({ ...ok, point: "", sampleG: "", nutCount: "abc", grams: { App: "-5" }, decision: "" }, "2026-12-04");
+    expect(p.point?.soft).toBe(false);
+    expect(p.sampleG).toEqual({ message: "Enter the sample weight.", soft: false });
+    expect(p.nutCount).toMatchObject({ soft: false, message: expect.stringMatching(/Nut count must be a number/) });
+    expect(p.App).toMatchObject({ soft: false });
+    expect(p.decision?.soft).toBe(false);
+  });
+  it("only warns on what is unusual: outside the sheet's range, a size over the sample, a total off, a date after today", () => {
+    const p = sizingCheckProblems({ ...ok, date: "2026-12-05", nutCount: "500", grams: { App: "1200" } }, "2026-12-04");
+    expect(Object.values(p).every((x) => x!.soft)).toBe(true);
+    expect(p.nutCount!.message).toMatch(/above the usual range \(50–350 nuts per kg\)/);
+    expect(p.App!.message).toMatch(/More than the whole 1,000 g sample/);
+    expect(p.total!.message).toMatch(/add up to 1,200 g, not the 1,000 g sample/);
+    expect(p.date!.message).toMatch(/after today/);
+    expect(sizingCheckError({ ...ok, date: "2026-08-28", nutCount: "500" })).toBeNull();
   });
 });
