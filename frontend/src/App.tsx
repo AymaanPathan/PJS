@@ -9,7 +9,7 @@ import { LogsPage } from "./pages/warehouse/LogsPage";
 import { SupplierAssignmentPage } from "./pages/masters/SupplierAssignmentPage";
 import { MySuppliersPage } from "./pages/MySuppliersPage";
 import { MySubmissionsPage } from "./pages/MySubmissionsPage";
-import { QUALITY_CHECK_VIEWERS, canAccessProduction, canReadProductionLogs, type Role } from "./data/roles";
+import { QUALITY_CHECK_VIEWERS, canAccessProduction, canReadProductionLogs, canSeeFactory, type Role } from "./data/roles";
 import { Layout } from "./components/Layout";
 import { TrackingProvider, useTracking } from "./state/TrackingContext";
 import { PendingApprovalsProvider } from "./state/PendingApprovals";
@@ -27,6 +27,7 @@ import { ProductionLogsPage } from "./pages/production/ProductionLogsPage";
 import { BtmListPage } from "./pages/production/BtmListPage";
 import { BtmDetailPage } from "./pages/production/BtmDetailPage";
 import { ProductionBinsListPage } from "./pages/production/ProductionBinsListPage";
+import { BinStockPage } from "./pages/production/BinStockPage";
 import { ProductionBinDetailPage } from "./pages/production/ProductionBinDetailPage";
 import { LotsListPage } from "./pages/production/LotsListPage";
 import { LotDetailPage } from "./pages/production/LotDetailPage";
@@ -230,6 +231,10 @@ function AppRoutes() {
                 <Route path="/production/runs/:code" element={<ProductionRunPage />} />
                 {/* A load (RCN receipt) has its own page, as a truck does in Reception: the run's Intake table links to it. */}
                 <Route path="/production/runs/:code/loads/:id" element={<RcnReceiptPage />} />
+                {/* The production bin stock report: the factory's team, as the run's production bins (contract canSeeFactory). */}
+                <Route element={<RequireRole allow={(me) => canSeeFactory(me.role)} />}>
+                  <Route path="/production/bin-stock" element={<BinStockPage />} />
+                </Route>
                 {/* Production's log is the Admin's and the Production Incharge's (contract canReadProductionLogs; the API refuses the rest). */}
                 <Route element={<RequireRole allow={(me) => canReadProductionLogs(me.role)} />}>
                   <Route path="/production/logs" element={<ProductionLogsPage />} />

@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { dayEndGroups, loadWeighings, productionBinStock, shareOut, takeOutError, type LoadFacts } from "../src/domain/dayEndWeights";
+import { dayEndGroups, loadWeighings, productionBinDays, productionBinStock, shareOut, takeOutError, takeOutsError, type LoadFacts } from "../src/domain/dayEndWeights";
 
 // The worked example agreed with the user (1 Dec 2026): on 1 Dec three pallets of 2,300 kg (19.5 kg of bags each) go into
 // production bin ANA-10; at day end the empty pallets weigh 250 kg, dust 12 kg, voids 3 kg.
@@ -53,15 +53,21 @@ describe("a day's empty pallets, shared between the day's loads", () => {
 describe("a production bin's stock", () => {
   it("is the day's nets in, less that day's dust and voids, less what is taken out for calibration", () => {
     const [bin] = productionBinStock([A, B], [DAY], [{ id: 1, date: "2026-12-02", factoryBin: "ana-10", kg: "6000" }]);
-    expect(bin).toMatchObject({ factoryBin: "ANA-10", inKg: 6591.5, dustKg: 12, voidsKg: 3, outKg: 6000, balanceKg: 576.5, waitingKg: 0 });
+    expect(bin).toMatchObject({ factoryBin: "ANA-10", inKg: 6591.5, dustKg: 12, voidsKg: 3, outKg: 6000, balanceKg: 576.5, pendingGrossKg: 0 });
     expect(bin!.movements.map((m) => [m.date, m.kind, m.kg])).toEqual([
       ["2026-12-01", "in", 6591.5], ["2026-12-01", "dust_voids", -15], ["2026-12-02", "out", -6000],
     ]);
   });
 
-  it("counts nothing in while the day-end weights are missing, and says how much is waiting for them", () => {
+  it("tracks only the gross while the day-end weights are missing: in the bin, its net pending", () => {
     const [bin] = productionBinStock([A, B], [], []);
-    expect(bin).toMatchObject({ inKg: 0, balanceKg: 0, waitingKg: 6841.5 });
+    expect(bin).toMatchObject({ inKg: 0, balanceKg: 0, pendingGrossKg: 6900 });
+  });
+
+  it("moves a day out of the pending gross once its day-end weights are saved, leaving the other days pending", () => {
+    const next: LoadFacts = { id: "RR-4", date: "2026-12-02", pallets: [pallet()], finalWeight: null };
+    const [bin] = productionBinStock([A, B, next], [DAY], []);
+    expect(bin).toMatchObject({ inKg: 6591.5, balanceKg: 6576.5, pendingGrossKg: 2300 });
   });
 
   it("is never clamped: more taken out than came in shows below zero", () => {
@@ -74,6 +80,7 @@ describe("taking RCN out of a production bin", () => {
   it("needs a date, a bin and kg above 0", () => {
     expect(takeOutError(ok, 6576.5)).toBeNull();
     expect(takeOutError({ ...ok, date: "" }, 6576.5)).toMatch(/date/);
+    expect(takeOutError({ ...ok, date: "2999-01-01" }, 6576.5)).toMatch(/can't be in the future/);
     expect(takeOutError({ ...ok, factoryBin: " " }, 6576.5)).toMatch(/production bin/);
     expect(takeOutError({ ...ok, kg: "" }, 6576.5)).toMatch(/Enter the kg/);
     expect(takeOutError({ ...ok, kg: "-5" }, 6576.5)).toMatch(/negative/);
@@ -83,7 +90,33 @@ describe("taking RCN out of a production bin", () => {
   // 25 Nov 2026 (team), for any bin: not more than it holds, not even by a kilo.
   it("refuses more than the production bin holds, naming the bin and both weights", () => {
     expect(takeOutError({ ...ok, kg: "6576.5" }, 6576.5)).toBeNull();
-    expect(takeOutError({ ...ok, kg: "6577" }, 6576.5)).toMatch(/^Production bin ANA-10 holds 6,576.5 kg, less than the 6,577 kg taken out/);
+    expect(takeOutError({ ...ok, kg: "6577" }, 6576.5)).toMatch(/^Production bin ANA-10 holds 6,576.5 kg, less than the 6,577 kg sent to the silos/);
     expect(takeOutError(ok, null)).toMatch(/holds 0 kg/);
+  });
+});
+
+describe("the production bins table, one line per day and bin", () => {
+  it("runs each bin's stock day by day, ending on the bin's stock now, with a send-only day as its own line", () => {
+    const next: LoadFacts = { id: "RR-4", date: "2026-12-02", pallets: [pallet()], finalWeight: null };
+    const takeOuts = [{ date: "2026-12-01", factoryBin: "ANA-10", kg: "1000" }, { date: "2026-12-03", factoryBin: "ana-10", kg: "500" }];
+    const lines = productionBinDays(dayEndGroups([A, B, next], [DAY]), takeOuts);
+    expect(lines.map((l) => [l.date, l.factoryBin, l.group ? "pallets" : "-", l.sentKg, l.leftKg])).toEqual([
+      ["2026-12-03", "ANA-10", "-", 500, 5076.5],
+      // 2 Dec: weighed, its day-end not saved: nothing in yet.
+      ["2026-12-02", "ANA-10", "pallets", 0, 5576.5],
+      // 1 Dec: 6,591.5 net − 15 dust and voids − 1,000 sent.
+      ["2026-12-01", "ANA-10", "pallets", 1000, 5576.5],
+    ]);
+    expect(productionBinStock([A, B, next], [DAY], takeOuts)[0]!.balanceKg).toBe(5076.5);
+  });
+});
+
+describe("sending several production bins to the silos at once", () => {
+  const held = (bin: string) => ({ "ANA-10": 5000, "ANA-03B": 2000 } as Record<string, number>)[bin] ?? null;
+  it("sends the bins with kg, judges each against its own stock, and needs at least one", () => {
+    expect(takeOutsError("2026-12-04", [{ factoryBin: "ANA-10", kg: "5000" }, { factoryBin: "ANA-03B", kg: "" }], held)).toBeNull();
+    expect(takeOutsError("2026-12-04", [{ factoryBin: "ANA-10", kg: "" }], held)).toMatch(/at least one production bin/);
+    expect(takeOutsError("2026-12-04", [{ factoryBin: "ANA-10", kg: "1" }, { factoryBin: "ANA-03B", kg: "2001" }], held)).toMatch(/^Production bin ANA-03B holds 2,000 kg/);
+    expect(takeOutsError("2026-12-04", [{ factoryBin: "ANA-10", kg: "1" }, { factoryBin: "ana-10", kg: "1" }], held)).toMatch(/ANA-10 is on two lines/);
   });
 });

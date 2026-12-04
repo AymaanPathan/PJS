@@ -7,6 +7,7 @@ import type { FastifyInstance } from "fastify";
 import type { DayEndInput, TakeOutInput } from "@anagroci/contract/types/productionBins";
 import { currentUser, requireRole } from "../auth/plugin.js";
 import { addTakeOut, deleteTakeOut, getProductionBins, saveDayEnd } from "../services/production/productionBins.js";
+import { getBinStockReport } from "../services/production/binStock.js";
 import { siteFor } from "./productionBatches.js";
 
 export async function productionBinRoutes(app: FastifyInstance) {
@@ -17,6 +18,9 @@ export async function productionBinRoutes(app: FastifyInstance) {
     const { code } = req.params as { code: string };
     return getProductionBins(await siteFor(req), code);
   });
+
+  // The production bin stock report: every production bin at the factory, read only (the client's "3. RCN Stock Report").
+  app.get("/api/production/bin-stock", watchers, async (req) => getBinStockReport(await siteFor(req)));
 
   app.put("/api/production/batches/:code/day-ends", production, async (req) => {
     const { code } = req.params as { code: string };

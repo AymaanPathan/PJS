@@ -14,7 +14,7 @@ export function ProductionBinsListPage() {
   const { rows, loading } = useProductionBins();
 
   const columns: Column<ProductionBinSummary>[] = [
-    { label: "Bin No", render: (r) => <span className="font-mono text-[12.5px] font-semibold">{r.binNo}</span> },
+    { label: "Bin No", filter: { value: (r) => r.binNo }, render: (r) => <span className="font-mono text-[12px] font-semibold">{r.binNo}</span> },
     { label: "BTMs in", filter: { value: (r) => r.btmCount, kind: "number" }, render: (r) => r.btmCount },
     { label: "Lots out", filter: { value: (r) => r.lotCount, kind: "number" }, render: (r) => r.lotCount },
     { label: "Source", filter: { value: (r) => r.source }, render: (r) => r.source ?? "-" },
@@ -31,15 +31,15 @@ export function ProductionBinsListPage() {
       />
       {!loading && (
         <>
-          <FilterBar>
+          <DataTable
+            toolbar={<FilterBar embedded>
             <input
               placeholder="Search Bin No, source…"
               value={search.q}
               onChange={(e) => search.setQ(e.target.value)}
               className="w-full sm:w-64"
             />
-          </FilterBar>
-          <DataTable pageSize={PRODUCTION_PAGE_SIZE}
+            </FilterBar>} pageSize={PRODUCTION_PAGE_SIZE}
             columns={columns}
             rows={search.filtered}
             keyFn={(r) => r.binNo}

@@ -9,7 +9,7 @@
  */
 import type { Prisma } from "@prisma/client";
 import {
-  dayEndGroups, dayEndKey, loadWeighings, productionBinStock, takeOutError,
+  dayEndGroups, dayEndKey, loadWeighings, productionBinStock, takeOutError, takeOutsError,
   type DayEndFacts, type LoadFacts, type LoadWeighing, type ProductionBinStock, type TakeOutFacts,
 } from "@anagroci/contract/domain/dayEndWeights";
 import { finalWeightError } from "@anagroci/contract/domain/rcnWeighing";
@@ -31,6 +31,20 @@ export interface RunFacts {
   loads: (LoadFacts & { binCode: string; batchCode: string; finalisedAt: Date | null })[];
   records: (DayEndFacts & { batchCode: string; dustKg: string | null; voidsKg: string | null; savedAt: Date; savedBy: string | null; stacks: { weightKg: string; count: string | null }[] })[];
   takeOuts: (TakeOutFacts & { id: number; batchCode: string; createdAt: Date; createdBy: string | null })[];
+}
+
+/**
+ * A run's production bins: where its loads' pallets went, and what was sent from them to the silos. The bin last sent
+ * to the silos is the one being cooked, as the factory empties one bin at a time.
+ */
+export async function runFactoryBins(db: Db, batchCode: string): Promise<{ bins: string[]; lastSent: string | null }> {
+  const [pallets, takeOuts] = await Promise.all([
+    db.rcnPallet.findMany({ where: { rcnReceipt: { batchCode } }, select: { factoryBin: true }, distinct: ["factoryBin"] }),
+    db.productionBinTakeOut.findMany({ where: { batchCode }, select: { factoryBin: true }, orderBy: [{ date: "asc" }, { id: "asc" }] }),
+  ]);
+  const norm = (b: string | null) => (b ?? "").trim().toUpperCase();
+  const bins = [...new Set([...pallets.map((p) => norm(p.factoryBin)), ...takeOuts.map((t) => norm(t.factoryBin))])].filter(Boolean).sort();
+  return { bins, lastSent: takeOuts.length ? norm(takeOuts.at(-1)!.factoryBin) : null };
 }
 
 /** Everything the rules need about these runs, in one read each. */
@@ -68,6 +82,11 @@ export async function runFacts(db: Db, batchCodes: string[]): Promise<RunFacts> 
 function perRun<T>(facts: RunFacts, fn: (loads: RunFacts["loads"], records: RunFacts["records"], takeOuts: RunFacts["takeOuts"]) => T): Map<string, T> {
   const codes = new Set([...facts.loads.map((l) => l.batchCode), ...facts.records.map((r) => r.batchCode), ...facts.takeOuts.map((t) => t.batchCode)]);
   return new Map([...codes].map((c) => [c, fn(facts.loads.filter((l) => l.batchCode === c), facts.records.filter((r) => r.batchCode === c), facts.takeOuts.filter((t) => t.batchCode === c))]));
+}
+
+/** Every day × production bin of these runs (contract dayEndGroups, run by run: a day-end is one run's). */
+export function dayEndGroupsOf(facts: RunFacts) {
+  return [...perRun(facts, (loads, records) => dayEndGroups(loads, records)).values()].flat();
 }
 
 /** Every load's kg in these runs (contract loadWeighings, run by run). */
@@ -167,7 +186,8 @@ export async function assertStocksAfter(db: Prisma.TransactionClient, site: stri
 }
 
 /**
- * The day's empty pallets, dust and voids for one production bin. Saved again, it replaces what was there. Only a day and bin
+ * The day's empty pallets, dust and voids for one production bin, saved once: nobody changes them after (user, 4 Dec 2026:
+ * "nobody can change once entered"). Only a day and bin
  * that pallets went into (from loads weighed since 1 Dec 2026) has one: a day-end of nothing would share out nothing.
  */
 export async function saveDayEnd(site: string, actor: Actor, ref: string, input: DayEndInput): Promise<ProductionBinsView> {
@@ -182,14 +202,14 @@ export async function saveDayEnd(site: string, actor: Actor, ref: string, input:
     const facts = await runFacts(tx, [batchCode]);
     const group = dayEndGroups(facts.loads, facts.records).find((g) => dayEndKey(g.date, g.factoryBin) === dayEndKey(date, factoryBin));
     if (!group) throw new ValidationError(`No pallet went into production bin ${factoryBin} on ${date} in this run: weigh the pallets first.`);
+    if (group.record) throw new ValidationError(`The day-end weights of production bin ${factoryBin} on ${date} are already saved. They can't be changed.`);
     const problem = finalWeightError(input, group.pallets);
     if (problem) throw new ValidationError(problem);
 
     const key = { batchCode, date, factoryBin };
     const stacks = (input.emptyPallets ?? []).filter((s) => blank(s.weightKg) !== null);
     const data = { dustKg: blank(input.dustKg), voidsKg: blank(input.voidsKg), savedById: actor.id, savedAt: new Date() };
-    await tx.dayEndWeight.upsert({ where: { batchCode_date_factoryBin: key }, create: { ...key, ...data }, update: data });
-    await tx.dayEndPalletStack.deleteMany({ where: key });
+    await tx.dayEndWeight.create({ data: { ...key, ...data } });
     await tx.dayEndPalletStack.createMany({ data: stacks.map((s) => ({ ...key, weightKg: s.weightKg!.trim(), count: blank(s.count) })) });
     await assertStocksAfter(tx, site, before, `The day-end weights of ${factoryBin} on ${date}`);
     return batchCode;
@@ -197,17 +217,24 @@ export async function saveDayEnd(site: string, actor: Actor, ref: string, input:
   return getProductionBins(site, code);
 }
 
-/** RCN taken out of a production bin for calibration: not more than the bin holds (contract takeOutError). */
+/**
+ * RCN sent from production bins to the silos: one bin (factoryBin, kg) or several at once (lines, 4 Dec 2026), all or none.
+ * Not more than each bin holds (contract takeOutError / takeOutsError).
+ */
 export async function addTakeOut(site: string, actor: Actor, ref: string, input: TakeOutInput): Promise<ProductionBinsView> {
   const code = await prisma.$transaction(async (tx) => {
     const batchCode = await runCode(tx, site, ref);
-    if ((input.date ?? "").trim() && !isIsoDate((input.date ?? "").trim())) throw new ValidationError("The date isn't a date.");
+    const date = (input.date ?? "").trim();
+    if (date && !isIsoDate(date)) throw new ValidationError("The date isn't a date.");
     const before = await stockSnapshot(tx, batchCode);
-    const factoryBin = (input.factoryBin ?? "").trim().toUpperCase();
-    const balance = before.bins.find((b) => b.factoryBin === factoryBin)?.balanceKg ?? null;
-    const problem = takeOutError(input, balance);
+    const balanceOf = (bin: string) => before.bins.find((b) => b.factoryBin === bin)?.balanceKg ?? null;
+    const lines = input.lines ?? [{ factoryBin: input.factoryBin, kg: input.kg }];
+    const problem = input.lines ? takeOutsError(date, lines, balanceOf) : takeOutError(input, balanceOf((input.factoryBin ?? "").trim().toUpperCase()));
     if (problem) throw new ValidationError(problem);
-    await tx.productionBinTakeOut.create({ data: { batchCode, date: input.date!.trim(), factoryBin, kg: input.kg!.trim(), createdById: actor.id } });
+    // One create per bin, not createMany: the production logs then show each bin's line, not one bulk summary.
+    for (const l of lines.filter((x) => (x.kg ?? "").trim() !== "")) {
+      await tx.productionBinTakeOut.create({ data: { batchCode, date, factoryBin: l.factoryBin!.trim().toUpperCase(), kg: l.kg!.trim(), createdById: actor.id } });
+    }
     return batchCode;
   });
   return getProductionBins(site, code);

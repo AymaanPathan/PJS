@@ -1,28 +1,33 @@
 import { useState, type FormEvent } from "react";
+import { Link } from "react-router-dom";
 import { Button } from "../ui/Button";
 import { DataTable, type Column } from "../ui/DataTable";
 import { DateInput } from "../ui/DateInput";
 import { EmptyState } from "../ui/EmptyState";
-import { Field, Input, Select } from "../ui/Input";
+import { Field, inputClass } from "../ui/Input";
 import { Modal } from "../ui/Modal";
-import { Pill } from "../ui/Pill";
-import { PRODUCTION_PAGE_SIZE, dateCol, kgCol, numCol, textCol } from "./columns";
+import { Card, CardTitle } from "../ui/Card";
+import { PRODUCTION_PAGE_SIZE, dateCol, grouped, inDetails, kgCol, textCol } from "./columns";
+import { loadHref } from "./IntakeStage";
 import { formatKg } from "./batchUi";
 import { EmptyPalletsForm } from "./DayEndWeights";
 import { api, ApiError } from "../../repository/api";
 import { useProductionBins } from "../../state/rcnReceipts";
-import { formatDate, formatDateTime } from "@anagroci/contract/domain/dateFormat";
-import { takeOutError, type DayEndGroup, type ProductionBinStock } from "@anagroci/contract/domain/dayEndWeights";
-import type { DayEndRecord, ProductionBinTakeOut } from "@anagroci/contract/types/productionBins";
+import { formatDate, todayIso } from "@anagroci/contract/domain/dateFormat";
+import { productionBinDays, takeOutsError, type DayEndGroup, type ProductionBinDay, type ProductionBinStock } from "@anagroci/contract/domain/dayEndWeights";
+import type { DayEndRecord } from "@anagroci/contract/types/productionBins";
 import type { RcnReceipt } from "@anagroci/contract/types/rcnReceipt";
 
 type Group = DayEndGroup<DayEndRecord>;
+type Line = ProductionBinDay<DayEndRecord>;
 
 /**
- * Production runs by production bin (1 Dec 2026; production meeting, 18 Nov 2026). Three parts, in the order the floor works:
- * each production bin's stock; each day's day-end weights per production bin (the empty pallets weighed together, dust and
- * voids), which move that day's loads out of their warehouse bins and into the production bin; and the RCN taken out of a
- * production bin for calibration, into the size silos. Everything is worked out by contract domain/dayEndWeights.ts.
+ * Production runs by production bin (1 Dec 2026; production meeting, 18 Nov 2026), as ONE table that reads as the floor works
+ * (user, 4 Dec 2026: "make bin only one table ... it should feel like a flow"): one line per day and production bin, left to
+ * right — the gross that came in, the bags and empty pallets and the dust and voids that come off, the net, what was sent to
+ * the silos, and what is left in the bin. A day still waiting for its day-end weights has the button to enter them; saved
+ * ones can't be changed. One "Send to silos" sends from any or all bins at once. The figures are contract
+ * domain/dayEndWeights.ts's.
  */
 export function ProductionBinsSection({ batchCode, loads, canEdit, onChanged }: {
   batchCode: string;
@@ -32,144 +37,111 @@ export function ProductionBinsSection({ batchCode, loads, canEdit, onChanged }: 
 }) {
   const { view, loading, error, refetch } = useProductionBins(batchCode);
   const [editing, setEditing] = useState<Group | null>(null);
-  const [takingOut, setTakingOut] = useState(false);
+  const [sending, setSending] = useState(false);
   const changed = () => { void refetch(); onChanged(); };
-  const btm = new Map(loads.map((r) => [r.id, r.btmNo]));
+  const byId = new Map(loads.map((r) => [r.id, r]));
 
   if (!view) return <p className="text-[13px] text-warmstone-500">{loading ? "Loading production bins…" : error}</p>;
 
-  const toEnter = view.dayEnds.filter((g) => !g.record).length;
+  const lines = productionBinDays(view.dayEnds, view.takeOuts);
+  const inBinsKg = view.bins.reduce((n, b) => n + Math.max(b.balanceKg, 0), 0);
+  const pending = (l: Line) => !!l.group && !l.group.record;
+  const saved = (l: Line) => l.group?.record ? l.group.totals : null;
 
-  const binColumns: Column<ProductionBinStock>[] = [
-    textCol("Production bin", (b) => b.factoryBin, { mono: true, strong: true }),
-    kgCol("In from the warehouse", (b) => b.inKg),
-    kgCol("Dust and voids", (b) => b.dustKg + b.voidsKg, { zeroAsDash: true }),
-    kgCol("Taken out for calibration", (b) => b.outKg, { zeroAsDash: true }),
-    kgCol("In the bin now", (b) => b.balanceKg, { strong: true }),
-    kgCol("Weighed, day-end to come", (b) => b.waitingKg, { zeroAsDash: true }),
-  ];
-
-  const dayColumns: Column<Group>[] = [
-    dateCol("Day", (g) => g.date),
-    textCol("Production bin", (g) => g.factoryBin, { mono: true, strong: true }),
-    textCol("Loads (BTM)", (g) => g.loadIds.map((id) => btm.get(id) ?? id).join(", ")),
-    numCol("Pallets", (g) => g.totals.pallets),
-    kgCol("Gross", (g) => g.totals.grossKg),
-    kgCol("Bags", (g) => g.totals.bagsKg),
-    kgCol("Empty pallets", (g) => (g.record ? g.totals.palletKg : null)),
-    kgCol("Net in", (g) => (g.record ? g.totals.netKg : null), { strong: true }),
-    kgCol("Dust", (g) => (g.record?.dustKg ? g.totals.dustKg : null)),
-    kgCol("Voids", (g) => (g.record?.voidsKg ? g.totals.voidsKg : null)),
-    {
-      label: "Day-end weights",
-      filter: { value: (g) => (g.record ? "Saved" : "To enter"), kind: "select" },
-      render: (g) => g.record
-        ? <span className="inline-flex flex-col gap-0.5"><Pill tone="entry" label="Saved" /><span className="text-[11px] text-warmstone-500">{formatDateTime(g.record.savedAt)}{g.record.savedBy ? ` · ${g.record.savedBy}` : ""}</span></span>
-        : <Pill tone="decision" label="To enter" />,
-    },
+  const columns: Column<Line>[] = [
+    grouped(dateCol("Day", (l) => l.date), "Day"),
+    grouped(textCol("Production bin", (l) => l.factoryBin, { mono: true, strong: true }), "Day"),
+    // Each load opens on its own page from the row's details.
+    inDetails({
+      ...textCol("Loads (BTM)", (l) => (l.group ? l.group.loadIds.map((id) => byId.get(id)?.btmNo ?? id).join(", ") : "")),
+      render: (l) => (l.group?.loadIds.length
+        ? <span className="flex flex-wrap gap-2">{l.group.loadIds.map((id) => { const r = byId.get(id); return r ? <Link key={id} to={loadHref(r)} className="font-semibold text-brand-700 hover:text-brand-800">BTM {r.btmNo} · {id}</Link> : <span key={id}>{id}</span>; })}</span>
+        : "-"),
+    }, "Day"),
+    grouped(kgCol("Gross", (l) => l.group?.totals.grossKg ?? null), "Weights"),
+    inDetails(kgCol("Bags + pallets", (l) => { const t = saved(l); return t ? t.bagsKg + t.palletKg : null; }, { pending }), "Weights"),
+    inDetails(kgCol("Dust + voids", (l) => { const t = saved(l); return t ? t.dustKg + t.voidsKg : null; }, { pending }), "Weights"),
+    grouped(kgCol("Net", (l) => { const t = saved(l); return t ? t.netKg - t.dustKg - t.voidsKg : null; }, { strong: true, pending }), "Weights"),
+    grouped(kgCol("Sent to silos", (l) => l.sentKg, { zeroAsDash: true }), "Bin"),
+    grouped(kgCol("Left in bin", (l) => l.leftKg, { strong: true }), "Bin"),
     ...(canEdit ? [{
       label: "",
-      render: (g: Group) => <Button variant={g.record ? "secondary" : "primary"} onClick={() => setEditing(g)}>{g.record ? "Change" : "Enter"}</Button>,
+      render: (l: Line) => (pending(l) ? <Button onClick={() => setEditing(l.group!)}>Enter day-end weights</Button> : null),
     }] : []),
   ];
 
-  const takeOutColumns: Column<ProductionBinTakeOut>[] = [
-    dateCol("Date", (t) => t.date),
-    textCol("Production bin", (t) => t.factoryBin, { mono: true, strong: true }),
-    kgCol("Kg into the silos", (t) => Number(t.kg), { strong: true }),
-    textCol("Recorded by", (t) => t.createdBy),
-    ...(canEdit ? [{ label: "", render: (t: ProductionBinTakeOut) => <RemoveTakeOut takeOut={t} onChanged={changed} /> }] : []),
-  ];
-
   return (
-    <div className="space-y-6" id="production-bins">
-      <div>
-        <h3 className="text-[15px] font-bold text-warmstone-900">Production bins</h3>
-        <p className="text-[12px] text-warmstone-500 mt-0.5">
-          Production runs by production bin. A load's net comes out of its warehouse bin once its day-end weights are saved; dust and
-          voids leave the production bin; RCN taken out for calibration goes into the size silos.
-        </p>
+    <Card>
+      <div id="production-bins" className="px-5 pt-4 pb-3 flex items-start justify-between gap-3 flex-wrap">
+        <div>
+          <CardTitle>Production bins</CardTitle>
+          <p className="text-[12px] text-warmstone-500 mt-0.5">
+            One line per day and bin. Pallets come in as gross; at day end, enter the empty pallets, dust and voids to get the net. Then send it to the silos.
+          </p>
+        </div>
+        {canEdit && inBinsKg > 0 && (
+          <div className="flex items-center gap-3">
+            <span className="text-[12px] text-warmstone-500">{formatKg(inBinsKg)} in the bins</span>
+            <Button icon="move_down" onClick={() => setSending(true)}>Send to silos</Button>
+          </div>
+        )}
       </div>
-
-      <section className="space-y-2">
-        <h4 className="text-[13px] font-bold text-warmstone-900">Stock in each production bin</h4>
-        {view.bins.length === 0
-          ? <EmptyState title="No production bin yet" hint="A production bin shows here once a pallet is weighed into it." />
-          : <DataTable columns={binColumns} rows={view.bins} keyFn={(b) => b.factoryBin} pageSize={PRODUCTION_PAGE_SIZE} />}
-      </section>
-
-      <section className="space-y-2">
-        <div className="flex items-end justify-between gap-3 flex-wrap">
-          <div>
-            <h4 className="text-[13px] font-bold text-warmstone-900">Day-end weights</h4>
-            <p className="text-[12px] text-warmstone-500 mt-0.5">
-              One line for each day and production bin pallets went into. At day end, enter the empty pallets (weighed together), the dust and the voids.
-              {toEnter > 0 && ` ${toEnter} still to enter.`}
-            </p>
-          </div>
-        </div>
-        {view.dayEnds.length === 0
-          ? <EmptyState title="No pallet weighed yet" hint="Each day a pallet goes into a production bin, a line shows here for its day-end weights." />
-          : <DataTable columns={dayColumns} rows={view.dayEnds} keyFn={(g) => `${g.date}|${g.factoryBin}`} pageSize={PRODUCTION_PAGE_SIZE} />}
-      </section>
-
-      <section className="space-y-2">
-        <div className="flex items-end justify-between gap-3 flex-wrap">
-          <div>
-            <h4 className="text-[13px] font-bold text-warmstone-900">Taken out for calibration</h4>
-            <p className="text-[12px] text-warmstone-500 mt-0.5">RCN taken out of a production bin goes into this run's size silos, ready for cooking.</p>
-          </div>
-          {canEdit && <Button icon="move_down" onClick={() => setTakingOut(true)}>Take out for calibration</Button>}
-        </div>
-        {view.takeOuts.length === 0
-          ? <EmptyState title="Nothing taken out yet" hint="Record each time RCN is taken out of a production bin for calibration." />
-          : <DataTable columns={takeOutColumns} rows={view.takeOuts} keyFn={(t) => String(t.id)} pageSize={PRODUCTION_PAGE_SIZE} />}
-      </section>
+      <div className="px-5 pb-5">
+        {lines.length === 0
+          ? <EmptyState title="No pallet weighed yet" hint="Each day pallets go into a production bin, a line shows here." />
+          : <DataTable columns={columns} rows={lines} keyFn={(l) => `${l.date}|${l.factoryBin}`} details={{ title: (l) => `${l.factoryBin} · ${formatDate(l.date)}` }} pageSize={PRODUCTION_PAGE_SIZE} />}
+      </div>
 
       {editing && (
         <Modal wide title={`Day-end weights · ${editing.factoryBin} · ${formatDate(editing.date)}`} onClose={() => setEditing(null)}>
           <p className="text-[12px] text-warmstone-500 mb-4">
-            {editing.totals.pallets} pallet{editing.totals.pallets === 1 ? "" : "s"} from {editing.loadIds.length} load{editing.loadIds.length === 1 ? "" : "s"} went
-            into {editing.factoryBin} that day. Their empty pallets are shared between those loads by their gross weight.
+            {editing.totals.pallets} pallet{editing.totals.pallets === 1 ? "" : "s"} went into {editing.factoryBin} that day
+            {editing.loadIds.length > 1 ? `, from ${editing.loadIds.length} loads: the empty pallets are shared between them by gross weight` : ""}.
           </p>
           <EmptyPalletsForm
-            initial={editing.record ? { emptyPallets: editing.record.emptyPallets, dustKg: editing.record.dustKg, voidsKg: editing.record.voidsKg } : null}
+            initial={null}
             pallets={editing.pallets}
-            saved={editing.record ? { by: editing.record.savedBy, at: editing.record.savedAt } : undefined}
             onSave={(v) => api.saveDayEnd(batchCode, { date: editing.date, factoryBin: editing.factoryBin, ...v })}
             onSaved={() => { setEditing(null); changed(); }}
           />
         </Modal>
       )}
-      {takingOut && (
-        <Modal title="Take out for calibration" onClose={() => setTakingOut(false)}>
-          <TakeOutForm batchCode={batchCode} bins={view.bins} onSaved={() => { setTakingOut(false); changed(); }} />
+      {sending && (
+        <Modal title="Send to silos" onClose={() => setSending(false)}>
+          <SendToSilosForm batchCode={batchCode} bins={view.bins} onSaved={() => { setSending(false); changed(); }} />
         </Modal>
       )}
-    </div>
+    </Card>
   );
 }
 
-/** One take-out: the day, the production bin and the kg. Not more than the bin holds (contract takeOutError). */
-function TakeOutForm({ batchCode, bins, onSaved }: { batchCode: string; bins: ProductionBinStock[]; onSaved: () => void }) {
+/**
+ * RCN sent to the silos (calibration sorts it by size on the way) from any of the bins at once: the kg to send from each,
+ * blank for a bin not sent from; "Send everything" fills in every bin's whole stock. Not more than a bin holds
+ * (contract takeOutsError).
+ */
+function SendToSilosForm({ batchCode, bins, onSaved }: { batchCode: string; bins: ProductionBinStock[]; onSaved: () => void }) {
   const withStock = bins.filter((b) => b.balanceKg > 0);
   const [date, setDate] = useState("");
-  const [factoryBin, setBin] = useState(withStock[0]?.factoryBin ?? "");
-  const [kg, setKg] = useState("");
+  const [kg, setKg] = useState<Record<string, string>>({});
   const [tried, setTried] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const held = bins.find((b) => b.factoryBin === factoryBin)?.balanceKg ?? null;
-  const problem = takeOutError({ date, factoryBin, kg }, held);
+  const lines = withStock.map((b) => ({ factoryBin: b.factoryBin, kg: kg[b.factoryBin] ?? "" }));
+  const problem = takeOutsError(date, lines, (bin) => bins.find((b) => b.factoryBin === bin)?.balanceKg ?? null);
+  const total = lines.reduce((n, l) => n + (Number(l.kg) || 0), 0);
+  // A bin asked for more than it holds: said on its own line, and the send button is hidden until it is put right (user, 4 Dec 2026).
+  const over = (b: ProductionBinStock) => Number(kg[b.factoryBin] ?? "") > b.balanceKg + 0.001;
+  const anyOver = withStock.some(over);
 
   async function submit(e: FormEvent) {
     e.preventDefault();
     setTried(true);
-    if (problem) return;
+    if (problem || anyOver) return;
     setSaving(true);
     setError(null);
     try {
-      await api.addTakeOut(batchCode, { date, factoryBin, kg });
+      await api.addTakeOut(batchCode, { date, lines });
       onSaved();
     } catch (err) {
       setError(err instanceof ApiError ? err.message : String(err));
@@ -177,42 +149,50 @@ function TakeOutForm({ batchCode, bins, onSaved }: { batchCode: string; bins: Pr
     }
   }
 
-  if (withStock.length === 0) return <p className="text-[13px] text-warmstone-500">No production bin holds any RCN yet: save a day's day-end weights first.</p>;
-
   return (
     <form onSubmit={submit} className="space-y-4" noValidate>
+      <p className="text-[12px] text-warmstone-500">
+        The kg in each bin is its <b className="font-semibold text-warmstone-700">net weight</b>: the gross less the bags, empty pallets, dust and voids.
+        That net RCN is what goes into the silos.
+      </p>
       <Field label="Date">
-        <DateInput value={date} onChange={setDate} />
+        <DateInput value={date} onChange={setDate} max={todayIso()} />
       </Field>
-      <Field label="Production bin" hint={held === null ? undefined : `${formatKg(held)} in it now`}>
-        <Select value={factoryBin} onChange={(e) => setBin(e.target.value)}>
-          {withStock.map((b) => <option key={b.factoryBin} value={b.factoryBin}>{b.factoryBin}</option>)}
-        </Select>
-      </Field>
-      <Field label="Kg taken out">
-        <Input numeric value={kg} onChange={(e) => setKg(e.target.value)} placeholder="e.g. 6000" />
-      </Field>
-      {(tried || kg.trim() !== "") && problem && <p role="alert" className="text-[12px] text-danger-700">{problem}</p>}
+      <div>
+        <span className="block text-[12px] font-semibold text-warmstone-700 mb-1.5">Kg to send from each bin</span>
+        <table className="w-full text-[13px]">
+          <thead className="text-[12px] text-warmstone-600">
+            <tr>
+              <th className="text-left font-semibold py-1.5">Production bin</th>
+              <th className="text-right font-semibold py-1.5 px-3">In the bin (net)</th>
+              <th className="text-left font-semibold py-1.5 w-40">Kg to send</th>
+            </tr>
+          </thead>
+          <tbody>
+            {withStock.map((b) => (
+              <tr key={b.factoryBin} className="border-t border-warmstone-100 align-top">
+                <td className="py-2 font-mono font-semibold">{b.factoryBin}</td>
+                <td className="py-2 px-3 text-right tabular-nums">{formatKg(b.balanceKg)}</td>
+                <td className="py-2">
+                  <input inputMode="decimal" className={`${inputClass} tabular-nums`} value={kg[b.factoryBin] ?? ""} onChange={(e) => setKg((x) => ({ ...x, [b.factoryBin]: e.target.value }))} placeholder="blank = none" aria-label={`Kg to send from ${b.factoryBin}`} />
+                  {over(b) && <p role="alert" className="text-[12px] text-danger-700 mt-1">More than the {formatKg(b.balanceKg)} in {b.factoryBin}.</p>}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        <div className="mt-2">
+          <Button variant="secondary" icon="select_all" onClick={() => setKg(Object.fromEntries(withStock.map((b) => [b.factoryBin, String(b.balanceKg)])))}>Send everything</Button>
+        </div>
+      </div>
+      {!anyOver && tried && problem && <p role="alert" className="text-[12px] text-danger-700">{problem}</p>}
       {error && <p role="alert" className="text-[12px] text-danger-700">{error}</p>}
-      <div className="flex justify-end">
-        <Button type="submit" icon="check" disabled={saving}>Save take-out</Button>
+      <div className="flex items-center justify-between gap-3 rounded-xl border border-warmstone-200 bg-warmstone-50 px-4 py-3">
+        <span className="text-[13px] text-warmstone-800">
+          Going to the silos: <b className="font-bold tabular-nums">{formatKg(total)}</b> <span className="text-[12px] text-warmstone-500">net</span>
+        </span>
+        {!anyOver && <Button type="submit" icon="move_down" disabled={saving}>Send to silos</Button>}
       </div>
     </form>
   );
-}
-
-function RemoveTakeOut({ takeOut, onChanged }: { takeOut: ProductionBinTakeOut; onChanged: () => void }) {
-  const [busy, setBusy] = useState(false);
-  async function remove() {
-    if (!window.confirm(`Remove the take-out of ${takeOut.kg} kg from ${takeOut.factoryBin}? Its kg go back into the production bin.`)) return;
-    setBusy(true);
-    try {
-      await api.deleteTakeOut(takeOut.id);
-      onChanged();
-    } catch (err) {
-      window.alert(err instanceof ApiError ? err.message : String(err));
-      setBusy(false);
-    }
-  }
-  return <button type="button" disabled={busy} className="text-danger-700 font-semibold hover:underline" onClick={remove}>Remove</button>;
 }

@@ -19,6 +19,8 @@
  */
 import { numberProblem } from "./fieldRules.js";
 import { palletBagsKg, weighingTotals, type WeighingTotals } from "./rcnWeighing.js";
+import { rcnFutureLimit } from "./rcnReceipt.js";
+import { todayIso } from "./dateFormat.js";
 
 export interface DayEndKey {
   /** The load's date (ISO), the day the pallets were weighed. */
@@ -176,8 +178,13 @@ export interface ProductionBinStock {
   outKg: number;
   /** in − dust − voids − out. Shown as it is, never clamped: a negative balance is a figure to check. */
   balanceKg: number;
-  /** Pallets weighed into it whose day-end weights aren't saved yet: not counted in its stock until they are. */
-  waitingKg: number;
+  /**
+   * The gross of the pallets weighed into it on days whose day-end weights aren't saved yet. Through the day only the gross is
+   * tracked (production meeting, 4 Dec 2026: "first we only track gross weight ... net weight is pending for a day"): the RCN
+   * is in the bin, but its net isn't known while the empty pallets' wood, the dust and the voids are still in the figure. Shown
+   * beside the stock, never added to it, so a take-out can only use kg whose net is known.
+   */
+  pendingGrossKg: number;
   /** Oldest first. */
   movements: ProductionBinMovement[];
 }
@@ -188,12 +195,12 @@ export function productionBinStock(loads: LoadFacts[], records: DayEndFacts[], t
   const bin = (name: string) => {
     const key = name.trim().toUpperCase();
     let b = bins.get(key);
-    if (!b) { b = { factoryBin: key, inKg: 0, dustKg: 0, voidsKg: 0, outKg: 0, balanceKg: 0, waitingKg: 0, movements: [] }; bins.set(key, b); }
+    if (!b) { b = { factoryBin: key, inKg: 0, dustKg: 0, voidsKg: 0, outKg: 0, balanceKg: 0, pendingGrossKg: 0, movements: [] }; bins.set(key, b); }
     return b;
   };
   for (const g of dayEndGroups(loads, records)) {
     const b = bin(g.factoryBin);
-    if (!g.record) { b.waitingKg = kg2(b.waitingKg + g.totals.grossKg - g.totals.bagsKg); continue; }
+    if (!g.record) { b.pendingGrossKg = kg2(b.pendingGrossKg + g.totals.grossKg); continue; }
     b.inKg = kg2(b.inKg + g.totals.netKg);
     b.movements.push({ date: g.date, kind: "in", kg: g.totals.netKg, ref: g.loadIds.join(", ") });
     const waste = kg2(g.totals.dustKg + g.totals.voidsKg);
@@ -224,19 +231,77 @@ export interface TakeOutValues { date?: string; factoryBin?: string; kg?: string
  * already given back).
  */
 export function takeOutError(v: TakeOutValues, balanceKg: number | null): string | null {
-  if (!(v.date ?? "").trim()) return "A date is required.";
+  const date = (v.date ?? "").trim();
+  if (!date) return "A date is required.";
+  // Not in the future (user, 4 Dec 2026), as a load's date: one day of slack for a screen in another time zone.
+  if (date > rcnFutureLimit(todayIso())) return "The date sent to the silos can't be in the future.";
   const bin = (v.factoryBin ?? "").trim();
-  if (!bin) return "Choose the production bin the RCN is taken out of.";
+  if (!bin) return "Choose the production bin the RCN comes from.";
   const raw = (v.kg ?? "").trim();
-  if (!raw) return "Enter the kg taken out.";
-  if (raw.startsWith("-")) return "The kg taken out can't be negative.";
-  const problem = numberProblem({ positive: true, unit: "kg" }, raw, "Kg taken out");
+  if (!raw) return "Enter the kg sent to the silos.";
+  if (raw.startsWith("-")) return "The kg sent to the silos can't be negative.";
+  const problem = numberProblem({ positive: true, unit: "kg" }, raw, "Kg sent to the silos");
   if (problem && !problem.soft) return problem.message;
   const kg = Number(raw);
   const held = balanceKg ?? 0;
   if (kg > held + 0.001) {
     const fmt = (x: number) => `${x.toLocaleString("en-US", { maximumFractionDigits: 2 })} kg`;
-    return `Production bin ${bin.toUpperCase()} holds ${fmt(Math.max(held, 0))}, less than the ${fmt(kg)} taken out. Save its day-end weights first, or check the kg.`;
+    return `Production bin ${bin.toUpperCase()} holds ${fmt(Math.max(held, 0))}, less than the ${fmt(kg)} sent to the silos. Save its day-end weights first, or check the kg.`;
+  }
+  return null;
+}
+
+/**
+ * One line of the production bins table: one day in one production bin, read left to right as the floor works it (user,
+ * 4 Dec 2026: "make bin only one table ... it should feel like a flow"): the gross that came in, the day-end weights that
+ * make it net, what was sent to the silos that day, and what is left in the bin after.
+ */
+export interface ProductionBinDay<R extends DayEndFacts = DayEndFacts> {
+  date: string;
+  factoryBin: string;
+  /** The day's pallets into the bin; null on a day that only sent RCN to the silos. */
+  group: DayEndGroup<R> | null;
+  /** Sent from this bin to the silos on this day. */
+  sentKg: number;
+  /** The bin's stock after this day: every saved net in, less dust, voids and what was sent, up to and including it. */
+  leftKg: number;
+}
+
+/** Every day × production bin, newest first; each bin's `leftKg` runs oldest first, so its newest line is its stock now. */
+export function productionBinDays<R extends DayEndFacts>(groups: DayEndGroup<R>[], takeOuts: TakeOutFacts[]): ProductionBinDay<R>[] {
+  const days = new Map<string, ProductionBinDay<R>>();
+  const day = (date: string, bin: string) => {
+    const key = dayEndKey(date, bin);
+    let d = days.get(key);
+    if (!d) { d = { date, factoryBin: bin.trim().toUpperCase(), group: null, sentKg: 0, leftKg: 0 }; days.set(key, d); }
+    return d;
+  };
+  for (const g of groups) day(g.date, g.factoryBin).group = g;
+  for (const t of takeOuts) { const d = day(t.date, t.factoryBin); d.sentKg = kg2(d.sentKg + num(t.kg)); }
+
+  const left = new Map<string, number>();
+  for (const d of [...days.values()].sort((a, b) => a.date.localeCompare(b.date))) {
+    const t = d.group?.record ? d.group.totals : null;
+    const change = (t ? t.netKg - t.dustKg - t.voidsKg : 0) - d.sentKg;
+    d.leftKg = kg2((left.get(d.factoryBin) ?? 0) + change);
+    left.set(d.factoryBin, d.leftKg);
+  }
+  return [...days.values()].sort((a, b) => (a.date === b.date ? a.factoryBin.localeCompare(b.factoryBin) : b.date.localeCompare(a.date)));
+}
+
+/**
+ * Why sending several bins to the silos at once can't be saved, or null: each line as takeOutError judges one, against its
+ * own bin's stock. A line with no kg is not sent; at least one must be.
+ */
+export function takeOutsError(date: string | undefined, lines: { factoryBin?: string; kg?: string }[], balanceOf: (bin: string) => number | null): string | null {
+  const sent = lines.filter((l) => (l.kg ?? "").trim() !== "");
+  if (sent.length === 0) return "Enter the kg to send from at least one production bin.";
+  const bins = sent.map((l) => (l.factoryBin ?? "").trim().toUpperCase());
+  const twice = bins.find((b, i) => b && bins.indexOf(b) !== i);
+  if (twice) return `Production bin ${twice} is on two lines: put its kg on one.`;
+  for (const l of sent) {
+    const problem = takeOutError({ date, factoryBin: l.factoryBin, kg: l.kg }, balanceOf((l.factoryBin ?? "").trim().toUpperCase()));
+    if (problem) return problem;
   }
   return null;
 }

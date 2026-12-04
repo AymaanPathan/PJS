@@ -2,7 +2,7 @@
 import { api } from "../repository/api";
 import type { RcnReceipt } from "@anagroci/contract/types/rcnReceipt";
 import type { ChangeLogRecord } from "@anagroci/contract/types/changeLog";
-import type { ProductionBinsView } from "@anagroci/contract/types/productionBins";
+import type { BinStockReport, ProductionBinsView } from "@anagroci/contract/types/productionBins";
 import { useLoaded, type Loaded, type LoadOptions } from "./useLoaded";
 import { useProductionFactory } from "./productionFactory";
 import { useLiveVersion } from "./LiveUpdates";
@@ -33,4 +33,11 @@ export function useProductionBins(batchCode: string, options?: LoadOptions): { v
   const live = useLiveVersion();
   const loaded = useLoaded(async () => [await api.getProductionBins(batchCode)], [batchCode, useProductionFactory().factory], { ...options, reloadOn: `${options?.reloadOn ?? ""}:${live}` });
   return { view: loaded.rows[0] ?? null, loading: loaded.loading, error: loaded.error, refetch: loaded.refetch };
+}
+
+/** The production bin stock report: every production bin at the factory, read again on every live update. */
+export function useBinStockReport(): { report: BinStockReport | null; loading: boolean; error: string | null } {
+  const live = useLiveVersion();
+  const loaded = useLoaded(async () => [await api.getBinStockReport()], [useProductionFactory().factory], { reloadOn: String(live) });
+  return { report: loaded.rows[0] ?? null, loading: loaded.loading, error: loaded.error };
 }

@@ -67,11 +67,11 @@ export function ProductionBinDetailPage() {
   });
 
   const btmColumns: Column<BtmIntake>[] = [
-    { label: "BTM No", render: (r) => <span className="font-mono text-[12.5px]">{r.btmNo}</span> },
+    { label: "BTM No", filter: { value: (r) => r.btmNo }, render: (r) => <span className="font-mono text-[12px]">{r.btmNo}</span> },
     { label: "Recorded", filter: { value: (r) => r.createdAt, kind: "date" }, render: (r) => formatDate(r.createdAt) },
   ];
   const lotColumns: Column<ProductionLot>[] = [
-    { label: "Lot No", render: (r) => <span className="font-mono text-[12.5px]">{r.lotNo}</span> },
+    { label: "Lot No", filter: { value: (r) => r.lotNo }, render: (r) => <span className="font-mono text-[12px]">{r.lotNo}</span> },
     { label: "Created", filter: { value: (r) => r.createdAt, kind: "date" }, render: (r) => formatDate(r.createdAt) },
   ];
   const stockColumns: Column<BinStockRow>[] = [

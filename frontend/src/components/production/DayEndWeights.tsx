@@ -3,7 +3,6 @@ import { Button } from "../ui/Button";
 import { Field, Input, ProblemText, inputClass } from "../ui/Input";
 import { ApiError } from "../../repository/api";
 import { finalWeightProblems, weighingTotals, type WeighingTotals } from "@anagroci/contract/domain/rcnWeighing";
-import { formatDateTime } from "@anagroci/contract/domain/dateFormat";
 
 const kg2 = (n: number) => n.toLocaleString("en-US", { maximumFractionDigits: 2 });
 
@@ -60,14 +59,13 @@ export interface EmptyPalletsValues {
 
 /**
  * The empty pallets (one box per weighing: they are weighed in stacks), dust and voids, with the totals they make, worked out
- * with the server's own function. A saved one opens filled in, to be corrected and saved again. Used for a production bin's
+ * with the server's own function. Used for a production bin's
  * day-end weights; each value is checked as it is typed (contract finalWeightProblems).
  */
-export function EmptyPalletsForm({ initial, pallets, saved, onSave, onSaved }: {
+export function EmptyPalletsForm({ initial, pallets, onSave, onSaved }: {
   initial: EmptyPalletsValues | null;
   /** The pallets these weights close: the day's into this production bin. */
   pallets: { grossKg: string; bags: string; bagsKg?: string | null }[];
-  saved?: { by: string | null; at: string };
   onSave: (v: EmptyPalletsValues) => Promise<unknown>;
   onSaved: () => void;
 }) {
@@ -120,10 +118,10 @@ export function EmptyPalletsForm({ initial, pallets, saved, onSave, onSaved }: {
         </div>
       </div>
       <div className="grid sm:grid-cols-2 gap-4">
-        <Field label="Dust (kg)" hint="Blank until it is known: it can be saved again later." problem={typed(dustKg) ? problems.dustKg : undefined}>
+        <Field label="Dust (kg)" hint="Can't be changed once saved." problem={typed(dustKg) ? problems.dustKg : undefined}>
           <Input numeric value={dustKg} onChange={(e) => setDust(e.target.value)} placeholder="e.g. 12" />
         </Field>
-        <Field label="Voids (kg)" hint="Blank until it is known: it can be saved again later." problem={typed(voidsKg) ? problems.voidsKg : undefined}>
+        <Field label="Voids (kg)" hint="Can't be changed once saved." problem={typed(voidsKg) ? problems.voidsKg : undefined}>
           <Input numeric value={voidsKg} onChange={(e) => setVoids(e.target.value)} placeholder="e.g. 3" />
         </Field>
       </div>
@@ -131,8 +129,7 @@ export function EmptyPalletsForm({ initial, pallets, saved, onSave, onSaved }: {
       <TotalsBox mode="bin" t={totalsOf(pallets, values)} />
       {error && <p role="alert" className="text-[12px] text-danger-700">{error}</p>}
       <div className="flex items-center justify-end gap-3">
-        {saved && <span className="text-[12px] text-warmstone-500">Saved {formatDateTime(saved.at)}{saved.by ? ` by ${saved.by}` : ""}</span>}
-        <Button type="submit" icon="check" disabled={saving}>{saved ? "Save changes" : "Save day-end weights"}</Button>
+        <Button type="submit" icon="check" disabled={saving}>Save day-end weights</Button>
       </div>
     </form>
   );
