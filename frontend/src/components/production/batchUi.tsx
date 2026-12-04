@@ -41,6 +41,11 @@ export function formatKg(kg: number): string {
   return `${kg.toLocaleString("en-US", { maximumFractionDigits: 2 })} kg`;
 }
 
+/** A kg gap with its sign, so it says which way it went: "+12.5 kg", "−388 kg" (issued vs received, contract issueDifference). */
+export function formatKgDiff(kg: number): string {
+  return kg === 0 ? formatKg(0) : `${kg > 0 ? "+" : "−"}${formatKg(Math.abs(kg))}`;
+}
+
 export function RcnReceiptStatusPill({ status }: { status: RcnReceiptStatus }) {
   return <Pill tone={RCN_TONE[status]} label={RCN_RECEIPT_STATUS_LABELS[status]} />;
 }
@@ -68,7 +73,7 @@ export function useSiteHrefs() {
  */
 export const PRODUCTION_STAGES = [
   { id: "intake", label: "Intake & Calibration", built: true, sheets: "1. RCN Receipts · 2. Input RCN Quality report · 19. RCN Receipts Tally Sheet · 4. Calibration Process report · 5. Calibrated RCN Silos Stock report", text: "The warehouse records each load from its bins and asks the QFS Officer for its quality check; production weighs it pallet by pallet, and its final weight puts it into the silos: net − dust − voids. No team waits for another." },
-  { id: "cooking", label: "Cooking", built: true, sheets: "6. Cooking Process Report", text: "Steam-cook the nuts size by size to make a Lot, then rest the Lot 24 hours in a cooling silo." },
+  { id: "cooking", label: "Cooking", built: true, sheets: "6. Cooking Process Report · 17. Cooking Cycles Monitoring · Daily production report (cooling silos)", text: "Steam-cook the nuts size by size to make a Lot, each load into a cooling silo, then rest the Lot 24 hours before its check." },
   { id: "shelling", label: "Shelling", built: true, sheets: "7. Shelling process Report · 13. Shelling Machine Quality Reports", text: "Cut the shells open and record what comes out: kernels, uncut nuts, shell and shell dust." },
   { id: "colour_sort", label: "Colour sorting", built: true, sheets: "12. Shelled Kernels Quality Report", text: "A camera machine splits the kernels into wholes, pieces, rejection + oil and black rejection. Check the sorter before and after." },
   { id: "borma", label: "Borma ovens", built: false, sheets: "8. Borma Process Report", text: "Dry the kernels in the ovens, trolley by trolley." },

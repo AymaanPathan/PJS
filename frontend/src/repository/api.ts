@@ -17,10 +17,10 @@ import type {
 } from "@anagroci/contract/types/user";
 import type { BatchTruckRow } from "@anagroci/contract/data/batchEntry";
 import type { AvailableBin, BatchDetail, BatchSummary } from "@anagroci/contract/types/productionBatch";
-import type { BatchLots, BoilerInput, BoilerReadingView, CoolingInput, CookRunInput, LotEntryInput, LotView, ShellingDayInput, TruckInput, TruckView } from "@anagroci/contract/types/lots";
-import type { BatchCalibration, ManualCalibrationInput, SizingCheck, SizingCheckInput } from "@anagroci/contract/types/calibration";
-import type { MoistureCheckInput, RcnPalletInput, RcnReceipt, RcnReceiptInput } from "@anagroci/contract/types/rcnReceipt";
-import type { DayEndInput, ProductionBinsView, TakeOutInput } from "@anagroci/contract/types/productionBins";
+import type { BatchLots, BoilerInput, BoilerReadingView, CoolingInput, CoolingStockReport, CookRunInput, CookRunPatch, LotEntryInput, LotView, ShellingDayInput, TruckInput, TruckView } from "@anagroci/contract/types/lots";
+import type { BatchCalibration, ManualCalibrationInput, SiloStockReport, SizingCheck, SizingCheckInput } from "@anagroci/contract/types/calibration";
+import type { MoistureCheckInput, RcnIssueInput, RcnPalletInput, RcnReceipt, RcnReceiptInput } from "@anagroci/contract/types/rcnReceipt";
+import type { BinStockReport, DayEndInput, ProductionBinsView, TakeOutInput } from "@anagroci/contract/types/productionBins";
 import type { ProductionApproval } from "@anagroci/contract/domain/productionApprovals";
 
 export const BASE = import.meta.env.VITE_API_BASE ?? "/api";
@@ -547,6 +547,8 @@ export const api = {
   createRcnReceipt: (r: RcnReceiptInput) => request<RcnReceipt>(prod("/production/rcn-receipts"), { method: "POST", body: JSON.stringify(r) }),
   setRcnCropYear: (receiptId: string, cropYear: string) =>
     request<RcnReceipt>(prod(`/production/rcn-receipts/${encodeURIComponent(receiptId)}/crop-year`), { method: "PUT", body: JSON.stringify({ cropYear }) }),
+  saveRcnIssue: (receiptId: string, issue: RcnIssueInput) =>
+    request<RcnReceipt>(prod(`/production/rcn-receipts/${encodeURIComponent(receiptId)}/issue`), { method: "PUT", body: JSON.stringify(issue) }),
   submitMoistureCheck: (receiptId: string, c: MoistureCheckInput) =>
     request<RcnReceipt>(prod(`/production/rcn-receipts/${encodeURIComponent(receiptId)}/moisture-checks`), { method: "POST", body: JSON.stringify(c) }),
   approveMoistureCheck: (checkId: number) => request<RcnReceipt>(prod(`/production/moisture-checks/${checkId}/approve`), { method: "POST" }),
@@ -558,6 +560,7 @@ export const api = {
   updateRcnPallet: (palletId: number, p: RcnPalletInput) => request<RcnReceipt>(prod(`/production/rcn-pallets/${palletId}`), { method: "PUT", body: JSON.stringify(p) }),
   deleteRcnPallet: (palletId: number) => request<RcnReceipt>(prod(`/production/rcn-pallets/${palletId}`), { method: "DELETE" }),
   /** A run's production bins (1 Dec 2026): each day's day-end weights per production bin, each bin's stock, its take-outs. */
+  getBinStockReport: () => request<BinStockReport>(prod("/production/bin-stock")),
   getProductionBins: (batchCode: string) => request<ProductionBinsView>(prod(`/production/batches/${encodeURIComponent(batchCode)}/production-bins`)),
   saveDayEnd: (batchCode: string, d: DayEndInput) =>
     request<ProductionBinsView>(prod(`/production/batches/${encodeURIComponent(batchCode)}/day-ends`), { method: "PUT", body: JSON.stringify(d) }),
@@ -569,13 +572,16 @@ export const api = {
 
   // ── Production Phase 2: calibration (the silos as one total, QC-2, manual re-sizing). A load's final weight is its calibration. ──
   getBatchCalibration: (code: string) => request<BatchCalibration>(prod(`/production/batches/${encodeURIComponent(code)}/calibration`)),
+  getSiloStockReport: () => request<SiloStockReport>(prod("/production/silo-stock")),
+  getCoolingStockReport: () => request<CoolingStockReport>(prod("/production/cooling-stock")),
   submitSizingCheck: (c: SizingCheckInput) => request<SizingCheck>(prod("/production/sizing-checks"), { method: "POST", body: JSON.stringify(c) }),
   approveSizingCheck: (checkId: number) => request<SizingCheck>(prod(`/production/sizing-checks/${checkId}/approve`), { method: "POST" }),
   rejectSizingCheck: (checkId: number, reason: string) =>
     request<SizingCheck>(prod(`/production/sizing-checks/${checkId}/reject`), { method: "POST", body: JSON.stringify({ reason }) }),
   // ── Production Phases 3–4: Lots, by-products and the boiler. ──
   getBatchLots: (code: string) => request<BatchLots>(prod(`/production/batches/${encodeURIComponent(code)}/lots`)),
-  cookFactoryLot: (r: CookRunInput) => request<LotView>(prod("/production/factory-lots"), { method: "POST", body: JSON.stringify(r) }),
+  startFactoryLot: (r: CookRunInput) => request<LotView>(prod("/production/factory-lots"), { method: "POST", body: JSON.stringify(r) }),
+  updateCookRun: (id: number, p: CookRunPatch) => request<LotView>(prod(`/production/lot-cook-runs/${id}`), { method: "PATCH", body: JSON.stringify(p) }),
   deleteCookRun: (id: number) => request<void>(prod(`/production/lot-cook-runs/${id}`), { method: "DELETE" }),
   moveLotToCooling: (code: string, c: CoolingInput) => request<LotView>(prod(`/production/factory-lots/${encodeURIComponent(code)}/cooling`), { method: "POST", body: JSON.stringify(c) }),
   addLotEntry: (code: string, e: LotEntryInput) => request<LotView>(prod(`/production/factory-lots/${encodeURIComponent(code)}/entries`), { method: "POST", body: JSON.stringify(e) }),

@@ -4,10 +4,11 @@
  */
 import { api } from "../repository/api";
 import type { AvailableBin, BatchDetail, BatchSummary } from "@anagroci/contract/types/productionBatch";
-import type { BatchCalibration } from "@anagroci/contract/types/calibration";
-import type { BatchLots } from "@anagroci/contract/types/lots";
+import type { BatchCalibration, SiloStockReport } from "@anagroci/contract/types/calibration";
+import type { BatchLots, CoolingStockReport } from "@anagroci/contract/types/lots";
 import { useLoaded, type Loaded } from "./useLoaded";
 import { useProductionFactory } from "./productionFactory";
+import { useLiveVersion } from "./LiveUpdates";
 
 // Each read names the factory in its deps: an admin switching factory re-reads (api.ts sends the choice).
 export const useBatches = (): Loaded<BatchSummary> => useLoaded(() => api.listBatches(), [useProductionFactory().factory]);
@@ -34,4 +35,20 @@ export function useBatchLots(code: string | undefined, enabled = true): { data: 
   const { factory } = useProductionFactory();
   const { rows, error, refetch } = useLoaded(() => (code ? api.getBatchLots(code).then((d) => [d]) : Promise.resolve([])), [code, factory], { enabled });
   return { data: rows[0] ?? null, error, refetch };
+}
+
+/** The whole factory's silo stock report: every run on one running total. Read only while it is on screen. */
+export function useSiloStockReport(enabled: boolean): { report: SiloStockReport | null; error: string | null } {
+  const { factory } = useProductionFactory();
+  const live = useLiveVersion();
+  const { rows, error } = useLoaded(() => api.getSiloStockReport().then((r) => [r]), [factory], { enabled, reloadOn: String(live) });
+  return { report: rows[0] ?? null, error };
+}
+
+/** The cooling silos for the whole factory: what each holds now, and every run's stock lines. Read again on every live update. */
+export function useCoolingStockReport(): { report: CoolingStockReport | null; error: string | null } {
+  const { factory } = useProductionFactory();
+  const live = useLiveVersion();
+  const { rows, error } = useLoaded(() => api.getCoolingStockReport().then((r) => [r]), [factory], { reloadOn: String(live) });
+  return { report: rows[0] ?? null, error };
 }
