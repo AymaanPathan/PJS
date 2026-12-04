@@ -4,15 +4,17 @@
  * The warehouse team never reaches it (18 Nov 2026).
  */
 import type { FastifyInstance } from "fastify";
-import type { BatchLots, BoilerInput, CoolingInput, CookRunInput, LotEntryInput, ShellingDayInput, TruckInput } from "@anagroci/contract/types/lots";
+import type { BatchLots, BoilerInput, CoolingInput, CookRunInput, CookRunPatch, LotEntryInput, ShellingDayInput, TruckInput } from "@anagroci/contract/types/lots";
 import { currentUser, requireRole } from "../auth/plugin.js";
 import { prisma } from "../db.js";
 import {
   addBoilerReading, addTruck, deleteBoilerReading, deleteTruck, listBoilerReadings, listTrucks, storeBalances, updateTruck,
 } from "../services/production/byProducts.js";
 import {
-  addLotEntry, addShellingDay, approveAllOfKind, cookLot, deleteCookRun, deleteLotEntry, deleteShellingDay, listLots, moveToCooling, reviewLotEntry,
+  addLotEntry, addShellingDay, approveAllOfKind, deleteCookRun, deleteLotEntry, deleteShellingDay, listLots, moveToCooling, reviewLotEntry, startLot, updateCookRun,
 } from "../services/production/factoryLots.js";
+import { runFactoryBins } from "../services/production/productionBins.js";
+import { coolingLines, coolingStockReport } from "../services/production/coolingStock.js";
 import { siteFor } from "./productionBatches.js";
 import { runWhere } from "../services/production/batches.js";
 
@@ -32,17 +34,28 @@ export async function factoryLotRoutes(app: FastifyInstance) {
       reply.code(404).send({ error: `Production run ${code} not found` });
       return undefined;
     }
-    const [lots, stores, trucks, boiler, all] = await Promise.all([
+    const [lots, stores, trucks, boiler, all, bins, cooling] = await Promise.all([
       listLots(site, batch.code), storeBalances(prisma, site), listTrucks(site), listBoilerReadings(site),
       prisma.factoryLot.findMany({ where: { batch: { warehouse: site } }, select: { code: true } }),
+      runFactoryBins(prisma, batch.code), coolingLines(site, [batch.code]),
     ]);
-    return { lots, stores, trucks, boiler, allLotCodes: all.map((l) => l.code) };
+    const lastLotBin = [...lots].reverse().find((l) => l.factoryBin)?.factoryBin ?? null;
+    return {
+      lots, stores, trucks, boiler, allLotCodes: all.map((l) => l.code),
+      factoryBins: bins.bins, suggestedBin: lastLotBin && bins.bins.includes(lastLotBin) ? lastLotBin : bins.lastSent, coolingLines: cooling,
+    };
   });
 
+  // The cooling silos for the whole factory: the Daily production report's "Cooling Silos Stock Report", and each silo now.
+  app.get("/api/production/cooling-stock", watchers, async (req) => coolingStockReport(await siteFor(req)));
+
   app.post("/api/production/factory-lots", reviewers, async (req, reply) => {
-    const lot = await cookLot(await siteFor(req), currentUser(req).id, (req.body ?? {}) as CookRunInput);
+    const lot = await startLot(await siteFor(req), currentUser(req).id, (req.body ?? {}) as CookRunInput);
     return reply.code(201).send(lot);
   });
+
+  app.patch("/api/production/lot-cook-runs/:id", reviewers, async (req) =>
+    updateCookRun(await siteFor(req), Number((req.params as { id: string }).id), (req.body ?? {}) as CookRunPatch));
 
   app.delete("/api/production/lot-cook-runs/:id", reviewers, async (req, reply) => {
     await deleteCookRun(await siteFor(req), Number((req.params as { id: string }).id));

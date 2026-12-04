@@ -1,19 +1,23 @@
 import type { SiloSize, SizeValues } from "../domain/calibration.js";
-import type { CoolingCheckState, LotStatus } from "../domain/cooking.js";
+import type { CoolingCheckState, CoolingSiloNow, CoolingStockLine, LotCoolingSilo, LotStatus } from "../domain/cooking.js";
 import type { EntryKind } from "../domain/lotEntries.js";
 import type { ShellingFigures, ShellingKgField } from "../domain/shelling.js";
 import type { StoreBalance, Stream, TruckStatus } from "../domain/byProducts.js";
 import type { MoistureCheckStatus } from "../domain/rcnReceipt.js";
 import type { SortCheckState, SorterStream } from "../domain/colourSort.js";
 
-/** One cooking row of a Lot: kg per size, as typed. */
+/**
+ * One cooking row of a Lot: the Lot's start in the app (date, adjusted quantity), or a row of an uploaded cooking report,
+ * which also has kg per size as typed.
+ */
 export interface LotCookRunView {
   id: number;
   date: string;
   sizes: SizeValues;
+  /** The row's own kg per size and adjusted quantity; 0 for a Lot started in the app, whose kg are its cooker log. */
   totalKg: number;
-  /** Damaged or spoiled in the cooker, as typed; blank when nothing was. */
-  damagedKg: string | null;
+  /** The cooking report's "Adjusted Quantity", as typed; blank when there was none. */
+  adjustedKg: string | null;
   createdBy: string | null;
   createdAt: string;
 }
@@ -52,19 +56,30 @@ export interface ShellingDayView {
 export interface LotView {
   code: string;
   batchCode: string;
+  /** The production bin it was cooked from (the cooking report's "BIN No"); null on a Lot from before it was asked. */
+  factoryBin: string | null;
   status: LotStatus;
   /** The first cooking row's date. */
   date: string;
   runs: LotCookRunView[];
+  /** Kg per size: the cooker log added up (domain/cooking.ts lotCookFigures). */
   sizes: Record<SiloSize, number>;
+  /** Where `sizes` come from: the cooker log, or (a Lot from before it was kept) an uploaded cooking report. */
+  sizesFrom: "cooker_log" | "cooking_report" | "none";
   /** The sizes it actually cooked, largest first. */
   cookedSizes: SiloSize[];
+  /** Taken out of the silos: the sizes and the adjusted quantity. */
   totalKg: number;
-  /** Of totalKg, damaged or spoiled in the cooker: it never reaches shelling. */
-  damagedKg: number;
+  /** Of totalKg, the cooking report's "Adjusted Quantity": under no size, but cooled and shelled with the rest (domain/cooking.ts). */
+  adjustedKg: number;
+  /** Where an uploaded cooking report and the cooker log disagree. */
+  cookNotes: string[];
   bags: number;
+  /** An old upload's one cooling silo for the whole Lot. Since Dec 2026 each cooker load names its own: `coolingSilos`. */
   coolingSilo: string | null;
-  /** "YYYY-MM-DDTHH:MM", factory time as typed. */
+  /** The cooling silos its cooker loads went into, with their kg (domain/cooking.ts lotCoolingSilos). */
+  coolingSilos: LotCoolingSilo[];
+  /** "Cooking finished": "YYYY-MM-DDTHH:MM", factory time as typed. Its 24 hours of rest start here. */
   coolingAt: string | null;
   /** QC-4. */
   coolingCheck: CoolingCheckState;
@@ -116,6 +131,19 @@ export interface BatchLots {
   boiler: BoilerReadingView[];
   /** Every Lot number at the factory, for suggesting the next one. */
   allLotCodes: string[];
+  /** This run's production bins: where its loads' pallets went. A Lot is cooked from one of them. */
+  factoryBins: string[];
+  /** The bin to suggest for the next Lot: the last Lot's (the factory empties one bin at a time), else the last sent to the silos. */
+  suggestedBin: string | null;
+  /** This run's "Cooling Silos Stock Report", oldest line first. */
+  coolingLines: CoolingStockLine[];
+}
+
+/** The cooling silos for the whole factory: the report on one running total, and what each silo holds now. */
+export interface CoolingStockReport {
+  lines: CoolingStockLine[];
+  silos: CoolingSiloNow[];
+  beingShelled: { lotCode: string; leftKg: number }[];
 }
 
 export interface CookRunInput {
@@ -123,7 +151,16 @@ export interface CookRunInput {
   code?: string;
   date?: string;
   sizes?: SizeValues;
-  damagedKg?: string;
+  adjustedKg?: string;
+  factoryBin?: string;
+}
+
+/** A Lot's start, corrected: until it goes to its cooling silo. */
+export interface CookRunPatch {
+  date?: string;
+  adjustedKg?: string;
+  /** The Lot's production bin. */
+  factoryBin?: string;
 }
 
 export interface CoolingInput {

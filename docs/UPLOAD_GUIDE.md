@@ -82,10 +82,10 @@ under their old names; the old `Trucks` and
 | Intake | **3. Input RCN Quality** | 2. Input RCN Quality report | one moisture check, naming its load by BTM NO (+ BIN No, the source bin) | approved as it is saved (Result OK, or Hold then a re-check row) |
 | Calibration | **4. Wholes Manual Calibration** | 24. Wholes Manual Calibration (Sheet2) | one QC-2 sample | approved as it is saved. Sampling Point is the silo (`A++` … `D`, `DE`) or `Received RCN`; Result `OK` or `Fail` |
 | Calibration | **5. Silo Moves** | — | kg moved by hand after a failed check | recorded; the silos' total doesn't change |
-| Cooking | **6. Cooking Process** | 6. Cooking Process Report | a Lot's kg per size, and the kg damaged or spoiled in the cooker | takes the kg out of the silos' total (never more than they hold); a new Lot No makes the Lot; damaged kg are never left to shell |
-| Cooking | **7. Cooking Cycles Monitoring** | 17. Cooking Cycles Monitoring report (Online) | a cooker run | recorded on the Lot; Cooker No, Size, Silo Name (the target cooling silo) and Gate No (1, 2 or 3) are required |
+| Cooking | **6. Cooking Process** | 6. Cooking Process Report | a Lot's kg per size, and its Adjusted Quantity | a new Lot No makes the Lot; takes the kg out of the silos' total (never more than they hold). When the Lot also has cooker loads (tab 7), its kg per size are those loads added up, and any difference from this tab is shown on the Lot. The adjusted quantity leaves the silos but isn't left to shell |
+| Cooking | **7. Cooking Cycles Monitoring** | 17. Cooking Cycles Monitoring report (Online) | a cooker load | recorded on the Lot; Cooker No, Size, Silo Name (the cooling silo the load went into: one of A++, A+, A1, A2, AB, B1, B2, B3, BC, C1, C2, C3, D, DE), Gate No (1, 2 or 3) and Quantity are required. The loads, added up per size, are the Lot's kg; each takes its kg out of the silos |
 | Cooking | **8. Cooking Waste Water** | — | a tank quantity | recorded on the Lot |
-| Cooking | **9. Cooling** | — | a Lot into its cooling silo | starts the 24 h clock |
+| Cooking | **9. Cooling** | — | when a Lot's cooking finished (Date In, Time In) | starts the 24 h clock. The Lot's cooling silos come from its cooker loads; Cooling Silo may be left blank |
 | Cooking | **10. Cooling Checks** | — | a QC-4 | Result `OK` or `Wait`; shelling opens on OK |
 | Shelling | **11. Shelling Process** | 7. Shelling process Report | a day's outputs | the app works out good and final kernels, shell dust, shell and every % |
 | Shelling | **12. Shelling Line wise Data** | 23. Shelling Line wise Processing Data | a line's run, with its uncut re-run and breakdown | recorded on a Lot past QC-4; durations, Uncut % and Cutting Hrs worked out |
@@ -107,7 +107,7 @@ works them out as reports), 8, 18 and 20 (Borma, not built), 14 (Final Output An
 - **There is no calibration tab.** Intake and Calibration are one stage (agreed with the client, Nov 2026): nobody
   weighs what goes into each of the 9 silos, so a load goes into the silos as one total, net − dust − voids, as
   soon as its final weight is in. An older file's **Calibration Runs** tab is ignored, and the preview says why.
-- **There is no cooking check (QC-3) any more** (Nov 2026). A Lot goes to its cooling silo straight after cooking;
+- **There is no cooking check (QC-3) any more** (Nov 2026). Each cooker load goes straight into a cooling silo;
   the cooker log is the record of each cook. An older file's **Cooking Checks (QC-3)** tab is ignored, and the preview says why.
 - **The RCN Receipts tab (the tally sheet) takes the floor's own sheet as it is.** Its Online tab can be pasted in (or the
   client's file uploaded: a sheet named `Online` is read as this tab, a one-cell title row above the headers

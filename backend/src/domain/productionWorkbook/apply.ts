@@ -409,13 +409,13 @@ async function cookingRow(ctx: ProductionCtx, cells: Cells): Promise<Outcome> {
     const id = Number(raw);
     const saved = Number.isInteger(id) ? await ctx.tx.lotCookRun.findFirst({ where: { id, lot: { batch: { warehouse: ctx.site } } } }) : null;
     if (!saved) return refuse(`Cooking row ${raw} doesn't exist at ${ctx.site}. Leave the Cooking ID blank to add a new row.`);
-    if (!same(date, saved.date) || !sameSizes(sizes, runSizes(saved)) || !same(cells.get("damagedKg") ?? null, saved.damagedKg)) refuse(`Cooking row ${raw} is already saved, and the file can't change it. Remove it on the batch page and add it again.`);
+    if (!same(date, saved.date) || !sameSizes(sizes, runSizes(saved)) || !same(cells.get("adjustedKg") ?? null, saved.adjustedKg)) refuse(`Cooking row ${raw} is already saved, and the file can't change it. Remove it on the batch page and add it again.`);
     return "unchanged";
   }
   const code = upper(cells.get("lotCode") ?? null);
   const twins = code ? await ctx.tx.lotCookRun.findMany({ where: { lotCode: code, date, lot: { batch: { warehouse: ctx.site } } } }) : [];
-  if (twins.some((r) => sameSizes(sizes, runSizes(r)) && same(cells.get("damagedKg") ?? null, r.damagedKg))) return "unchanged";
-  await cookLotIn(ctx.tx, ctx.site, ctx.actor.id, { batchCode: cells.get("batchCode") ?? undefined, code, date, sizes, damagedKg: cells.get("damagedKg") ?? undefined });
+  if (twins.some((r) => sameSizes(sizes, runSizes(r)) && same(cells.get("adjustedKg") ?? null, r.adjustedKg))) return "unchanged";
+  await cookLotIn(ctx.tx, ctx.site, ctx.actor.id, { batchCode: cells.get("batchCode") ?? undefined, code, date, sizes, adjustedKg: cells.get("adjustedKg") ?? undefined, factoryBin: cells.get("factoryBin") ?? undefined });
   return "created";
 }
 

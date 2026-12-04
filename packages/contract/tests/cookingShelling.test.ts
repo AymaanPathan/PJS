@@ -4,8 +4,8 @@
  */
 import { describe, expect, it } from "vitest";
 import { boilerError, storeBalance, streamFromCategory, truckCategory, truckError, truckNetKg, truckStatus } from "../src/domain/byProducts.js";
-import { siloDailyStock, siloPool } from "../src/domain/calibration.js";
-import { coolingCheck, cookRunError, hoursBetween, lotBags, lotSizes, lotStatus, nextCookingStep, nextLotCode } from "../src/domain/cooking.js";
+import { siloStockLines, siloPool } from "../src/domain/calibration.js";
+import { coolingCheck, coolingError, coolingSilosNow, coolingStockLines, cookRunError, cookerLoad, lotCoolingSilos, hoursBetween, lotBags, lotCookFigures, lotSizes, lotStatus, nextCookingStep, nextLotCode, startLotError } from "../src/domain/cooking.js";
 import { ENTRY_DEFS, ENTRY_KINDS, durationHours, entryError, entryFigures, entryNotes, machineSampleFigures, normalizeEntryValues, shellSampleFigures } from "../src/domain/lotEntries.js";
 import { nextShellingStep, shellingDayError, shellingDayNotes, shellingFigures } from "../src/domain/shelling.js";
 
@@ -32,15 +32,16 @@ describe("Cooking", () => {
     expect(cookRunError({ date: "2026-07-20", code: "", sizes: { A: "1" } }, 1)).toMatch(/Lot its number/);
   });
 
-  it("takes cooked kg out of the silos and out of the day's closing", () => {
+  it("takes cooked kg out of the silos and out of the line's closing", () => {
     const loads = [{ date: "2026-07-19", kg: 1500 }];
-    const moves = [{ date: "2026-07-19", kg: "100" }];
-    const cooks = [{ date: "2026-07-20", sizes: { A: "900" } }];
+    const cooks = [{ date: "2026-07-20", kg: 900 }];
     const pool = siloPool(loads, cooks);
     expect(pool).toEqual({ inKg: 1500, cookedKg: 900, stockKg: 600 });
-    const days = siloDailyStock(loads, moves, cooks);
-    expect(days.map((d) => [d.date, d.openingKg, d.inKg, d.cookedKg, d.closingKg])).toEqual([["2026-07-19", 0, 1500, 0, 1500], ["2026-07-20", 1500, 0, 900, 600]]);
-    expect(days.at(-1)!.closingKg).toBe(pool.stockKg);
+    const { cookDays } = lotCookFigures([{ date: "2026-07-20", sizes: { A: "900" }, adjustedKg: null }], []);
+    const lines = siloStockLines(loads.map((l) => ({ ...l, batchCode: "R", factoryBin: "ANA-01" })), cookDays.map((d) => ({ ...d, batchCode: "R", lotCode: "ANG26G16", factoryBin: "ANA-01" })));
+    expect(lines.map((d) => [d.date, d.openingKg, d.inKg, d.cookedKg, d.closingKg])).toEqual([["2026-07-19", 0, 1500, 0, 1500], ["2026-07-20", 1500, 0, 900, 600]]);
+    expect(lines[1].sizes.A).toBe(900);
+    expect(lines.at(-1)!.closingKg).toBe(pool.stockKg);
   });
 
   it("QC-4 decides by the newest approved check, and the Lot's status follows", () => {
@@ -61,11 +62,11 @@ describe("Cooking", () => {
   });
 
   it("points each person at their own next job: there is no check after the cooker", () => {
-    const base = { sizes: ["A"] as "A"[], loggedSizes: ["A"] as "A"[], inCooling: false, cooling: "not_checked" as const };
+    const base = { cookerLoads: 1, inCooling: false, cooling: "not_checked" as const };
     const wi = { canFloor: true, canCheck: true, canReview: true };
     const qfs = { canFloor: false, canCheck: true, canReview: false };
-    expect(nextCookingStep({ ...wi, ...base, loggedSizes: [] })).toBe("cooker_log");
-    expect(nextCookingStep({ ...qfs, ...base, loggedSizes: [] })).toBe("none");
+    expect(nextCookingStep({ ...wi, ...base, cookerLoads: 0 })).toBe("cooker_log");
+    expect(nextCookingStep({ ...qfs, ...base, cookerLoads: 0 })).toBe("none");
     expect(nextCookingStep({ ...wi, ...base })).toBe("cooling");
     expect(nextCookingStep({ ...qfs, ...base })).toBe("none");
     expect(nextCookingStep({ ...qfs, ...base, inCooling: true })).toBe("qc4");
@@ -73,15 +74,70 @@ describe("Cooking", () => {
     expect(nextCookingStep({ ...wi, ...base, inCooling: true, cooling: "ok" })).toBe("none");
   });
 
-  it("a cooking row's damaged or spoiled kg is 0 or more, and never more than was cooked", () => {
-    const row = (damagedKg: string) => cookRunError({ date: "2026-07-20", code: "ANG26G16", sizes: { A: "1000" }, damagedKg }, 5000);
+  it("an uploaded row's adjusted quantity is 0 or more, and counts toward the silo stock", () => {
+    const row = (adjustedKg: string, stock = 5000) => cookRunError({ date: "2026-07-20", code: "ANG26G16", sizes: { A: "1000" }, adjustedKg }, stock);
     expect(row("")).toBeNull();
     expect(row("120")).toBeNull();
     expect(row("-1")).toMatch(/0 or more/);
     expect(row("abc")).toMatch(/0 or more/);
-    expect(row("1200")).toMatch(/more than the 1,000 kg cooked/);
+    // ANG26E02: 13,202 kg in sizes + 801 adjusted = the report's 14,003 Total Qty.
+    expect(row("801", 1500)).toMatch(/has 1,500 kg in the silos; 1,801 kg can.t be cooked/);
+  });
+});
+
+describe("starting a Lot, its kg from the cooker log (client, Dec 2026)", () => {
+  it("asks only for the date and number; the kg per silo aren't known before cooking", () => {
+    const lot = { date: "2026-12-04", code: "ANG26L01", factoryBin: "ANA-01" };
+    expect(startLotError(lot, 1960, ["ANA-01", "ANA-02A"])).toBeNull();
+    expect(startLotError({ ...lot, date: "" }, 1960)).toMatch(/date is required/);
+    expect(startLotError({ ...lot, code: " " }, 1960)).toMatch(/Lot its number/);
+    expect(startLotError({ ...lot, adjustedKg: "-5" }, 1960)).toMatch(/0 or more/);
+    expect(startLotError({ ...lot, adjustedKg: "2000" }, 1960)).toMatch(/1,960 kg in the silos/);
   });
 
+  it("is cooked from one of the run's production bins: the cooking report's BIN No", () => {
+    const lot = { date: "2026-12-04", code: "ANG26L01" };
+    expect(startLotError(lot, 1960, ["ANA-01"])).toMatch(/Choose the production bin/);
+    expect(startLotError({ ...lot, factoryBin: "ana-01" }, 1960, ["ANA-01"])).toBeNull();
+    expect(startLotError({ ...lot, factoryBin: "ANA-09" }, 1960, ["ANA-01", "ANA-03B"])).toBe("ANA-09 is not a production bin of this run. Its production bins are ANA-01, ANA-03B.");
+  });
+
+  it("adds up the cooker loads per size, as file 6 adds up file 17 (ANG26G17: A++ 10,415 kg)", () => {
+    const loads = [
+      { date: "2026-07-21", size: "App", kg: "801" }, { date: "2026-07-21", size: "App", kg: "802" },
+      { date: "2026-07-22", size: "A++", kg: "801" }, { date: "2026-07-22", size: "DE", kg: "800" },
+    ];
+    const f = lotCookFigures([{ date: "2026-07-21", sizes: {}, adjustedKg: null }], loads);
+    expect(f.source).toBe("cooker_log");
+    expect(f.sizes.App).toBe(2404);
+    expect(f.sizes.E).toBe(800);
+    expect(f.totalKg).toBe(3204);
+    expect(f.cookDays.map((d) => [d.date, d.cookedKg, d.sizes.App, d.sizes.E])).toEqual([["2026-07-21", 1603, 1603, 0], ["2026-07-22", 1601, 801, 800]]);
+    expect(f.notes).toEqual([]);
+  });
+
+  it("takes the adjusted quantity out of the silos with the rest (the Excel shells it too: ANG26E02 14,003 kg)", () => {
+    const f = lotCookFigures([{ date: "2026-05-11", sizes: {}, adjustedKg: "801" }], [{ date: "2026-05-11", size: "A", kg: "3680" }]);
+    expect(f).toMatchObject({ totalKg: 4481, adjustedKg: 801 });
+    expect(f.cookDays).toEqual([{ date: "2026-05-11", sizes: expect.objectContaining({ A: 3680 }), cookedKg: 3680, adjustedKg: 801 }]);
+  });
+
+  it("uses an uploaded report's sizes when there is no cooker log, as the May to July Lots", () => {
+    const f = lotCookFigures([{ date: "2026-05-08", sizes: { A: "6323", AB: "680" }, adjustedKg: null }], []);
+    expect(f).toMatchObject({ source: "cooking_report", totalKg: 7003 });
+    expect(f.cookDays.map((d) => [d.date, d.cookedKg, d.sizes.A, d.sizes.AB])).toEqual([["2026-05-08", 7003, 6323, 680]]);
+    expect(lotCookFigures([{ date: "2026-12-04", sizes: {}, adjustedKg: null }], []).source).toBe("none");
+  });
+
+  it("says where the report and the cooker log disagree, keeps both, and uses the cooker log (ANG26I01's AB)", () => {
+    const f = lotCookFigures([{ date: "2026-09-01", sizes: { AB: "22468" }, adjustedKg: null }], [{ date: "2026-09-01", size: "AB", kg: "23272" }]);
+    expect(f.sizes.AB).toBe(23_272);
+    expect(f.notes).toEqual(["Size AB (23 mm): the cooking report says 22,468 kg, the cooker log adds up to 23,272 kg. The cooker log is used."]);
+  });
+
+  it("reads a saved cooker log line", () => {
+    expect(cookerLoad({ date: "2026-12-04", values: { size: "B", kg: "800", cookerNo: "2" } })).toEqual({ date: "2026-12-04", size: "B", kg: "800", silo: "" });
+  });
 });
 
 describe("Shelling's day record", () => {
@@ -171,13 +227,18 @@ describe("the checks on the line", () => {
   });
 
   it("every kind's form refuses what it must, in words a person can follow", () => {
-    expect(entryError("cooker_log", { date: "2026-07-20", values: { size: "A", cookerNo: "1", siloName: "S1", gateNo: "1", start: "06:00", stop: "aa", tempC: "90", pressureBar: "2" } })).toMatch(/Stop must be a time/);
-    const log = { size: "A", start: "06:00", stop: "07:00", tempC: "90", pressureBar: "2", cookerNo: "1", siloName: "S1", gateNo: "2" };
+    expect(entryError("cooker_log", { date: "2026-07-20", values: { size: "A", cookerNo: "1", siloName: "B1", gateNo: "1", start: "06:00", stop: "aa", tempC: "90", pressureBar: "2", binNo: "ANA-01", kg: "800" } })).toMatch(/Stop must be a time/);
+    const log = { size: "A", start: "06:00", stop: "07:00", tempC: "90", pressureBar: "2", cookerNo: "1", siloName: "B1", gateNo: "2", kg: "800", binNo: "ANA-01" };
     expect(entryError("cooker_log", { date: "2026-07-20", values: log }, ["A"])).toBeNull();
     expect(entryError("cooker_log", { date: "2026-07-20", values: { ...log, cookerNo: "" } }, ["A"])).toMatch(/cooker no/i);
-    expect(entryError("cooker_log", { date: "2026-07-20", values: { ...log, siloName: "" } }, ["A"])).toMatch(/target cooling silo/i);
+    expect(entryError("cooker_log", { date: "2026-07-20", values: { ...log, siloName: "" } }, ["A"])).toMatch(/cooling silo/i);
+    expect(entryError("cooker_log", { date: "2026-07-20", values: { ...log, siloName: "S1" } }, ["A"])).toMatch(/Cooling silo must be one of A\+\+, A\+, A1/);
     expect(entryError("cooker_log", { date: "2026-07-20", values: { ...log, gateNo: "4" } }, ["A"])).toMatch(/Gate must be one of 1, 2, 3/);
-    expect(entryError("cooker_log", { date: "2026-07-20", values: { ...log, size: "B" } }, ["A"])).toMatch(/cooked no size B/);
+    // The Lot's kg come from its cooker loads (Dec 2026): each needs its kg, and may be any of the 9 sizes.
+    expect(entryError("cooker_log", { date: "2026-07-20", values: { ...log, kg: "" } }, ["A"])).toMatch(/quantity/i);
+    // All 8,113 lines of file 17 name their production bin.
+    expect(entryError("cooker_log", { date: "2026-07-20", values: { ...log, binNo: "" } }, ["A"])).toMatch(/production bin/i);
+    expect(entryError("cooker_log", { date: "2026-07-20", values: { ...log, size: "B" } }, ["A"])).toBeNull();
     expect(entryError("qc4", { date: "2026-07-21", values: { time: "10:00", moisture: "25", tempC: "30" }, decision: "ok" })).toMatch(/between 0 and 20/);
     expect(entryError("qc4", { date: "2026-07-21", values: { time: "10:00", moisture: "9", tempC: "30" }, decision: "no" })).toMatch(/Choose OK or Wait/);
     expect(entryError("line_run", { date: "2026-07-21", values: { line: "Z9", size: "A", inputKg: "1", start: "06:00", end: "07:00" } })).toMatch(/not one of the 14 lines/);
@@ -242,5 +303,44 @@ describe("by-products", () => {
     expect(boilerError({ date: "2026-05-20", shellKg: "7000" }, 7000)).toBeNull();
     expect(boilerError({ date: "2026-05-20", shellKg: "7001" }, 7000)).toMatch(/holds 7,000 kg/);
     expect(boilerError({ date: "2026-05-20", shellKg: "1", runningHours: "25" }, 7000)).toMatch(/between 0 and 24/);
+  });
+});
+
+describe("the cooling silos", () => {
+  const loads = [
+    { date: "2026-07-21", size: "App", kg: "801", silo: "A++" }, { date: "2026-07-21", size: "B", kg: "800", silo: "B2" },
+    { date: "2026-07-21", size: "B", kg: "802", silo: "AB" }, { date: "2026-07-22", size: "B", kg: "799", silo: "B2" },
+  ];
+
+  it("reads a Lot's cooling silos from its cooker loads, in the silos' own order (file 17: size B into B2 and AB)", () => {
+    expect(lotCoolingSilos(loads)).toEqual([{ silo: "A++", kg: 801, loads: 1 }, { silo: "AB", kg: 802, loads: 1 }, { silo: "B2", kg: 1599, loads: 2 }]);
+    expect(cookerLoad({ date: "2026-07-21", values: { size: "B", kg: "800", siloName: " B2 " } }).silo).toBe("B2");
+  });
+
+  it("puts a Lot in on its cooking days and takes it out as it is shelled, as the Daily production report (ANG26E01)", () => {
+    const lines = coolingStockLines(
+      [{ date: "2026-05-08", batchCode: "R", lotCode: "ANG26E01", kg: 20_017 }, { date: "2026-05-11", batchCode: "R", lotCode: "ANG26E02", kg: 14_003 }],
+      [{ date: "2026-05-09", batchCode: "R", lotCode: "ANG26E01", kg: 20_017 }],
+    );
+    expect(lines.map((l) => [l.date, l.kind, l.lotCode, l.openingKg, l.closingKg])).toEqual([
+      ["2026-05-08", "in", "ANG26E01", 0, 20_017], ["2026-05-09", "out", "ANG26E01", 20_017, 0], ["2026-05-11", "in", "ANG26E02", 0, 14_003],
+    ]);
+  });
+
+  it("holds each silo's kg until its Lot is shelled; a Lot part shelled is listed apart", () => {
+    const now = coolingSilosNow([
+      { code: "L1", loads, shelledKg: 0, leftToShellKg: 3202 },
+      { code: "L2", loads: [{ date: "2026-07-22", size: "A", kg: "500", silo: "B2" }], shelledKg: 0, leftToShellKg: 500 },
+      { code: "L0", loads: [{ date: "2026-07-20", size: "A", kg: "900", silo: "C1" }], shelledKg: 400, leftToShellKg: 500 },
+      { code: "L9", loads: [{ date: "2026-07-19", size: "A", kg: "900", silo: "D" }], shelledKg: 900, leftToShellKg: 0 },
+    ]);
+    expect(now.silos.find((s) => s.silo === "B2")).toEqual({ silo: "B2", kg: 2099, lotCodes: ["L1", "L2"] });
+    expect(now.silos.map((s) => s.silo)).toEqual(["A++", "AB", "B2"]);
+    expect(now.beingShelled).toEqual([{ lotCode: "L0", leftKg: 500 }]);
+  });
+
+  it("asks only when cooking finished: the silos come from the cooker log", () => {
+    expect(coolingError({ date: "2026-07-22", time: "06:30" })).toBeNull();
+    expect(coolingError({ date: "2026-07-22", time: "" })).toMatch(/time cooking finished/);
   });
 });

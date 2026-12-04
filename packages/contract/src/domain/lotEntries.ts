@@ -8,7 +8,7 @@
  * `who: "qfs"` is a quality check: a QFS Officer's waits for the Incharge, an Incharge's or Admin's is approved as it
  * is saved. `who: "floor"` is the floor's own record: the Production Incharge's or Admin's.
  */
-import { COOLING_HOURS, hoursBetween, isTime } from "./cooking.js";
+import { COOLING_HOURS, COOLING_SILOS, hoursBetween, isTime } from "./cooking.js";
 import { SILO_SIZES, siloFromWord, siloLabel, type SiloSize } from "./calibration.js";
 import { SORTER_SIZE_GROUPS, SORTER_STREAMS, sorterFigures } from "./colourSort.js";
 
@@ -40,6 +40,8 @@ export interface EntryField {
   hint?: string;
   /** Kept when "Save and add another" clears the rest: what stays the same from one sample to the next. */
   keep?: boolean;
+  /** Shown in a line's details, not on the table's row, which keeps to the main things (user, 5 Dec 2026). */
+  detail?: boolean;
 }
 
 export interface EntryFigure {
@@ -172,27 +174,30 @@ const sorterNotes = (v: Values): string[] => {
 export const ENTRY_DEFS: Record<EntryKind, EntryDef> = {
   cooker_log: {
     kind: "cooker_log", sheet: "17. Cooking Cycles Monitoring", title: "Cooker log", who: "floor",
-    help: "One line for each run of a cooker: which cooker, which size, and the cooling silo and gate it goes to, so its 24 hours can be followed. A re-cook is a new line, so both runs stay on record.",
+    help: "One line for each run of a cooker: which size, how many kg, and the cooling silo and gate it went to. A Lot's cooling silos are read from these lines. A re-cook is a new line, so both runs stay on record.",
     // The client's "17. Cooking Cycles Monitoring report" (its Online sheet). Cooker no, size, the target silo and its
-    // gate (1–3) are asked for (Nov 2026: to follow each run through its 24 h of cooling); bin and quantity stay optional.
+    // gate (1–3) are asked for (Nov 2026: to follow each run through its 24 h of cooling). The production bin too (Dec
+    // 2026: all 8,113 lines of the sheet name one; the screen fills it in from the Lot). Quantity
+    // is required (Dec 2026): the Lot's kg per size are these loads added up, as the floor does (all 8,113 lines of the
+    // sheet have one).
     fields: [
       { key: "cookerNo", label: "Cooker no", type: "text", required: true, keep: true },
       { key: "size", label: "Size", type: "size", required: true },
       { key: "start", label: "Start", type: "time", required: true },
       { key: "stop", label: "Stop", type: "time", required: true },
-      { key: "tempC", label: "Temperature (°C)", type: "number", required: true },
-      { key: "pressureBar", label: "Pressure (bar)", type: "number", required: true },
-      { key: "binNo", label: "Bin no", type: "text" },
-      { key: "siloName", label: "Target cooling silo", type: "text", required: true },
-      { key: "gateNo", label: "Gate", type: "select", options: COOLING_GATES, required: true },
-      { key: "kg", label: "Quantity (kg)", type: "number" },
+      { key: "tempC", label: "Temperature (°C)", type: "number", required: true, detail: true },
+      { key: "pressureBar", label: "Pressure (bar)", type: "number", required: true, detail: true },
+      { key: "binNo", label: "Production bin", type: "text", required: true, hint: "Filled in from the Lot's production bin. Change it only if this load came from another." },
+      { key: "siloName", label: "Cooling silo", type: "select", options: COOLING_SILOS, required: true, keep: true, detail: true, hint: "Where this load went after the cooker: one of the 14 cooling silos." },
+      { key: "gateNo", label: "Gate", type: "select", options: COOLING_GATES, required: true, detail: true },
+      { key: "kg", label: "Quantity (kg)", type: "number", required: true, hint: "This cooker load, about 800 kg." },
     ],
     figures: (v) => [{ label: "Running time", value: hrs(durationHours(v.start, v.stop)) }],
   },
   qc4: {
     kind: "qc4", sheet: "New · Cooling Checks (QC-4)", title: "Moisture and temperature check", check: "QC-4", who: "qfs",
-    decision: { ok: "OK", okHint: "The Lot can go to shelling.", no: "Wait", noHint: "The Lot stays in the cooling silo and is checked again.", noValue: "wait" },
-    help: "After 24 hours in the cooling silo. Shelling can't start until this says OK.",
+    decision: { ok: "OK", okHint: "The Lot can go to shelling.", no: "Wait", noHint: "The Lot stays in the cooling silos and is checked again.", noValue: "wait" },
+    help: "After 24 hours in the cooling silos. Shelling can't start until this says OK.",
     fields: [
       { key: "time", label: "Time of the check", type: "time", required: true },
       { key: "moisture", label: "Moisture (%)", type: "number", required: true },
@@ -201,7 +206,7 @@ export const ENTRY_DEFS: Record<EntryKind, EntryDef> = {
     notes: (v, ctx) => {
       if (!ctx.coolingAt || !ctx.date || !isTime(v.time)) return [];
       const h = hoursBetween(ctx.coolingAt, `${ctx.date}T${v.time!.trim()}`);
-      return h < COOLING_HOURS ? [`Only ${Math.max(0, h).toFixed(1)} hours in the cooling silo; ${COOLING_HOURS} hours are expected.`] : [];
+      return h < COOLING_HOURS ? [`Only ${Math.max(0, h).toFixed(1)} hours in the cooling silos; ${COOLING_HOURS} hours are expected.`] : [];
     },
   },
   waste_water: {
@@ -386,7 +391,7 @@ export function entryError(kind: EntryKind, v: EntryValues, sizes?: SiloSize[]):
     if (f.type === "select" && !f.options!.includes(t)) return `${f.label} must be one of ${f.options!.join(", ")}.`;
     if (f.type === "size") {
       if (!SILO_SIZES.some((s) => s.key === t)) return `${t} is not one of the 9 sizes.`;
-      if (sizes && kind !== "line_run" && kind !== "qc5_frequency" && !sizes.includes(t as SiloSize)) return `This Lot cooked no size ${siloLabel(t as SiloSize)}.`;
+      if (sizes && kind !== "line_run" && kind !== "qc5_frequency" && kind !== "cooker_log" && !sizes.includes(t as SiloSize)) return `This Lot cooked no size ${siloLabel(t as SiloSize)}.`;
     }
   }
   if (kind === "qc4" && Number(values.moisture) > 20) return "Moisture must be a number between 0 and 20.";

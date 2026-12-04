@@ -143,10 +143,10 @@ const DATA: Record<string, Row[]> = {
     { "Batch Name": RUN, Date: D(22), "Sampling Point": "A", "Sample Qty (gm)": 1000, A: 1000, Result: "OK" },
     { "Batch Name": RUN, Date: D(22), "Sampling Point": "B", "Sample Qty (gm)": 1000, B: 900, BC: 100, Result: "Fail" },
   ],
-  "6. Cooking Process": [{ "Batch Name": RUN, "Lot No": LOT, Date: D(23), "Size A (24mm)": 1500, "Damaged / Spoiled (kg)": 20 }],
+  "6. Cooking Process": [{ "Batch Name": RUN, "Lot No": LOT, Date: D(23), "Size A (24mm)": 1500, "Adjusted Quantity": 20 }],
   "7. Cooking Cycles Monitoring": [{
     "Lot No": LOT, DATE: D(23), "Cooker No": "C1", "Size Description": "A", "Start Time": "06:00", "End Time": "07:00", "Set temperature (deg C)": 100,
-    "Set Pressure (bar)": 2, "Bin No": "ANA-03B", "Silo Name": "S-A", "Gate No": "2", "Quantity (kg's)": 1500,
+    "Set Pressure (bar)": 2, "Bin No": "ANA-03B", "Silo Name": "A1", "Gate No": "2", "Quantity (kg's)": 1500,
   }],
   "11. Shelling Process": [{ "Lot No": LOT, Date: D(24), "Input Quantity (Kg's)": 1500, "Wholes (kg's)": 400, "Pieces (kg's)": 10 }],
   "12. Shelling Line wise Data": [{
@@ -168,7 +168,7 @@ const DATA: Record<string, Row[]> = {
   "20. Shell Dispatch Tracker": [{ DATE: D(25), "TRUCK NO": "PAP-T1", "Documents Checked": "Yes", "TARE WEIGHT": 1000, "GROSS WEIGHT": 1010, Vendor: "MTL", "Gate Pass No": "GP-PAP" }],
   "5. Silo Moves": [{ Date: D(22), "From Silo": "B", "To Silo": "BC", "Kg Moved": 100 }],
   "8. Cooking Waste Water": [{ "Lot No": LOT, Date: D(23), "Quantity (kg)": 300, Tank: "T1" }],
-  "9. Cooling": [{ "Lot No": LOT, "Cooling Silo": "CS-1", "Date In": D(23), "Time In": "12:00" }],
+  "9. Cooling": [{ "Lot No": LOT, "Cooling Silo": "B1", "Date In": D(23), "Time In": "12:00" }],
   "10. Cooling Checks": [{ "Lot No": LOT, Date: D(24), "Time of the check": "13:00", "Moisture (%)": 9, "Temperature (°C)": 30, Result: "OK" }],
   "15. Uncut Checks": [{ "Lot No": LOT, Date: D(24), Line: "A1", "Uncut (kg)": 20, "Repassed?": "Yes" }],
 };
@@ -275,7 +275,8 @@ describe("every phase came out as the rows say", () => {
   it("Cooking, Shelling and Colour sorting: the Lot went all the way, with every check on record", async () => {
     const data = await api(`/batches/${RUN}/lots`);
     const lot = data.lots.find((l: { code: string }) => l.code === LOT);
-    expect(lot).toMatchObject({ status: "colour_sorted", totalKg: 1500, damagedKg: 20, coolingSilo: "CS-1", coolingCheck: "ok" });
+    // The cooker log's 1,500 kg of size A, plus the report's 20 kg adjusted quantity (Dec 2026); the report and log agree.
+    expect(lot).toMatchObject({ status: "colour_sorted", totalKg: 1520, adjustedKg: 20, sizesFrom: "cooker_log", cookNotes: [], coolingSilo: "B1", coolingCheck: "ok" });
     expect(lot.shellingDays).toHaveLength(1);
     const kinds = lot.entries.map((e: { kind: string }) => e.kind).sort();
     expect(kinds).toEqual(["cooker_log", "line_run", "qc4", "qc5_capacity", "qc5_frequency", "qc6", "qc7_after", "qc7_after", "qc7_before", "qty1", "waste_water"]);

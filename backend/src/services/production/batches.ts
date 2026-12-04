@@ -181,7 +181,7 @@ const BATCH_INCLUDE = {
       btmNo: true, binCode: true, createdAt: true, createdBy: { select: { displayName: true } },
       moistureChecks: {
         select: {
-          moisture: true, decision: true, status: true, submittedById: true, reviewedById: true, submittedAt: true, reviewedAt: true, rejectReason: true,
+          point: true, moisture: true, decision: true, status: true, submittedById: true, reviewedById: true, submittedAt: true, reviewedAt: true, rejectReason: true,
           submittedBy: { select: { displayName: true } }, reviewedBy: { select: { displayName: true } },
         },
       },
@@ -207,8 +207,8 @@ const BATCH_INCLUDE = {
   },
   lots: {
     select: {
-      code: true, coolingSilo: true, coolingAt: true, createdAt: true, createdBy: { select: { displayName: true } },
-      runs: { select: { createdAt: true, createdBy: { select: { displayName: true } }, kgApp: true, kgAp: true, kgA: true, kgAB: true, kgB: true, kgBC: true, kgC: true, kgD: true, kgE: true, damagedKg: true } },
+      code: true, factoryBin: true, coolingSilo: true, coolingAt: true, createdAt: true, createdBy: { select: { displayName: true } },
+      runs: { select: { createdAt: true, createdBy: { select: { displayName: true } }, kgApp: true, kgAp: true, kgA: true, kgAB: true, kgB: true, kgBC: true, kgC: true, kgD: true, kgE: true, adjustedKg: true } },
       entries: {
         select: {
           kind: true, values: true, decision: true, status: true, submittedById: true, reviewedById: true, submittedAt: true, reviewedAt: true, rejectReason: true,
@@ -284,7 +284,7 @@ export async function getBatch(site: string, code: string, { factory = true }: {
     })),
     ...(factory ? row.takeOuts : []).map((t) => ({
       at: t.createdAt.toISOString(),
-      text: `${kgText(Number(t.kg))} taken out of production bin ${t.factoryBin} for calibration (${t.date})`,
+      text: `${kgText(Number(t.kg))} sent from production bin ${t.factoryBin} to the silos (${t.date})`,
       actor: t.createdBy.displayName,
     })),
     ...(factory ? row.sizingChecks : []).flatMap((c) => [
@@ -316,12 +316,13 @@ type CheckForHistory = BatchRow["rcnReceipts"][number]["moistureChecks"][number]
 /** A floor record is one line; a check reads like any other. Machine samples run to hundreds, so only checks with a decision are told one by one. */
 function lotHistory(l: BatchRow["lots"][number]): BatchHistoryEntry[] {
   return [
-    ...l.runs.map((r) => ({
-      at: r.createdAt.toISOString(),
-      text: `Lot ${l.code} cooked: ${kgText(sizesTotal({ App: r.kgApp ?? undefined, Ap: r.kgAp ?? undefined, A: r.kgA ?? undefined, AB: r.kgAB ?? undefined, B: r.kgB ?? undefined, BC: r.kgBC ?? undefined, C: r.kgC ?? undefined, D: r.kgD ?? undefined, E: r.kgE ?? undefined }))}${Number(r.damagedKg) > 0 ? `, of which ${kgText(Number(r.damagedKg))} damaged or spoiled` : ""}`,
-      actor: r.createdBy.displayName,
-    })),
-    ...(l.coolingAt ? [{ at: l.createdAt.toISOString(), text: `Lot ${l.code} in cooling silo ${l.coolingSilo} from ${l.coolingAt.replace("T", " ")}`, actor: l.createdBy.displayName }] : []),
+    ...l.runs.map((r) => {
+      const sized = sizesTotal({ App: r.kgApp ?? undefined, Ap: r.kgAp ?? undefined, A: r.kgA ?? undefined, AB: r.kgAB ?? undefined, B: r.kgB ?? undefined, BC: r.kgBC ?? undefined, C: r.kgC ?? undefined, D: r.kgD ?? undefined, E: r.kgE ?? undefined });
+      const adjusted = Number(r.adjustedKg) > 0 ? `${sized > 0 ? ", plus" : ","} ${kgText(Number(r.adjustedKg))} adjusted quantity` : "";
+      // A Lot started in the app has no kg on its row: its cooker loads are its cooking.
+      return { at: r.createdAt.toISOString(), text: sized > 0 ? `Lot ${l.code} cooked: ${kgText(sized)}${adjusted}` : `Lot ${l.code} started${l.factoryBin ? ` from production bin ${l.factoryBin}` : ""}${adjusted}`, actor: r.createdBy.displayName };
+    }),
+    ...(l.coolingAt ? [{ at: l.createdAt.toISOString(), text: `Lot ${l.code} finished cooking at ${l.coolingAt.replace("T", " ")}${l.coolingSilo ? `, cooling silo ${l.coolingSilo}` : ""}`, actor: l.createdBy.displayName }] : []),
     ...l.entries.filter((e) => ENTRY_DEFS[e.kind as EntryKind].decision).flatMap((e) => {
       const def = ENTRY_DEFS[e.kind as EntryKind];
       // Name what the check was about: the stream for QC-7.
@@ -357,7 +358,9 @@ function weighedHistory(r: BatchRow["rcnReceipts"][number]): BatchHistoryEntry {
  * Only a direct entry is reviewed by its own author: a submitter can't approve.
  */
 function moistureHistory(btmNo: string, c: CheckForHistory): BatchHistoryEntry[] {
-  return reviewedHistory(`BTM ${btmNo} moisture ${c.moisture} %, ${MOISTURE_DECISION_LABELS[c.decision as MoistureDecision]}`, `BTM ${btmNo} moisture check`, c);
+  // The intake check reads as it always has; the one at issue says so (4 Dec 2026).
+  const at = c.point === "issue" ? " at issue" : "";
+  return reviewedHistory(`BTM ${btmNo} moisture${at} ${c.moisture} %, ${MOISTURE_DECISION_LABELS[c.decision as MoistureDecision]}`, `BTM ${btmNo} moisture check${at}`, c);
 }
 
 type ReviewedForHistory = Pick<CheckForHistory, "status" | "submittedById" | "reviewedById" | "submittedAt" | "reviewedAt" | "rejectReason" | "submittedBy" | "reviewedBy">;

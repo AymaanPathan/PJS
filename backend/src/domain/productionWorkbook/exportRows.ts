@@ -135,8 +135,10 @@ export async function exportRows(site: string): Promise<Partial<Record<Tab["id"]
       decision: c.decision === "ok" ? "OK" : "Fail", correctPct: c.correctPct === null ? null : round2(c.correctPct), status: CHECK_STATUS[c.status],
     })),
     siloMoves: sizingChecks.flatMap((c) => c.manualCalibrations.map((m) => ({ id: m.id, date: m.date, fromSize: word(m.fromSize), toSize: word(m.toSize), kg: m.kg }))),
-    cooking: lots.flatMap((l) => l.runs.map((r) => ({
-      id: r.id, batchCode: run(l.batchCode), lotCode: l.code, date: r.date, totalKg: r.totalKg, bags: round2(r.totalKg / 80), damagedKg: r.damagedKg,
+    // A Lot cooked in the app keeps no kg per size on its row (they are its cooker log, on its own tab): its first row's
+    // worked-out Total Qty carries the cooker loads, so the file still adds up. The sizes stay as stored, so a re-upload matches.
+    cooking: lots.flatMap((l) => l.runs.map((r, i) => ({ r, totalKg: round2(r.totalKg + (i === 0 && l.sizesFrom === "cooker_log" ? l.totalKg - l.adjustedKg : 0)) })).map(({ r, totalKg }) => ({
+      id: r.id, batchCode: run(l.batchCode), lotCode: l.code, factoryBin: l.factoryBin, date: r.date, totalKg, bags: round2(totalKg / 80), adjustedKg: r.adjustedKg,
       ...Object.fromEntries(SILO_SIZES.map((s) => [runKgKey(s.key), r.sizes[s.key]])),
     }))),
     cooling: lots.filter((l) => l.coolingAt).map((l) => ({ lotCode: l.code, silo: l.coolingSilo, date: l.coolingAt!.slice(0, 10), time: l.coolingAt!.slice(11) })),
