@@ -26,6 +26,7 @@ import openpyxl
 ROOT = Path(__file__).resolve().parents[1]
 SHEETS = ROOT / "docs/Procurement/new sheets"
 PRODUCTION = ROOT / "docs/Production"
+UPDATED_PRODUCTION = ROOT / "docs/updated-production-files"
 OUT_TS = ROOT / "packages/contract/src/data/fieldRanges.ts"
 OUT_MD = ROOT / "docs/FIELD_RANGES.md"
 
@@ -46,12 +47,18 @@ PQ = ("2. Input RCN Quality report.xlsx", "2. Input RCN Quality report", 2, PROD
 IP = ("Factory Warehouse RCN Transfer to Production Report.xlsx", "Issued to Production Section", 5)
 # The silo check (QC-2): one row per sample from a silo, after sizing. Its visible tab; the hidden Sheet1 is kernels.
 WM = ("24. Wholes Manual Calibration.xlsx", "Sheet2", 3, PRODUCTION)
+# The trucks that take a by-product away (9 Dec 2026, user: ranges for the truck form, from the updated production files):
+# waste (calibration dust, cooking waste water, shell dust…) and shell. Their loads differ a lot (a shell truck carries
+# ~15-35 t, a waste truck ~2-10 t), so each register keeps its own ranges.
+WD = ("14. Waste Management Dispatch Tracker.xlsx", "Waste management Tracker", 5, UPDATED_PRODUCTION)
+SD = ("15. Shell Dispatch Tracker.xlsx", "Shell Sales", 7, UPDATED_PRODUCTION)
 # Sheets that end in a grand-total row (no S.No, every column summed): only rows with a serial number are readings.
-NUMBERED = {PT, IP}
+NUMBERED = {PT, IP, WD, SD}
 
 SHORT = {TR: "Truck Reception", WR: "Warehouse Receiving", DB: "Drying Batch", AL: "Warehouse activity Ledger",
          DI: "Bouaké offloading (DISCHARGEMENT)", CH: "Bouaké dispatch (CHARGEMENT)", YK: "Yakro receiving",
-         PT: "Production RCN Receipts Tally Sheet", PQ: "Production Input RCN Quality report", WM: "Production silo check (Wholes Manual Calibration)", IP: "Factory Warehouse transfer to production"}
+         PT: "Production RCN Receipts Tally Sheet", PQ: "Production Input RCN Quality report", WM: "Production silo check (Wholes Manual Calibration)", IP: "Factory Warehouse transfer to production",
+         WD: "Waste Management Dispatch Tracker", SD: "Shell Dispatch Tracker"}
 
 
 def col(sheet, column, zero_blank=False, kind=None):
@@ -141,6 +148,14 @@ MEASURES = [
     # The silo check (4 Dec 2026, user: validation on the Check a silo form)
     ("siloNutCount", "Nut count of a silo sample", "nuts per kg", [col(WM, 5, True)]),
     ("siloSampleG", "Weight of a silo sample", "g", [col(WM, 6, True)]),
+    # A truck taking a by-product away: weighed empty, then loaded. Price (HT) is per truck, as the tracker writes it.
+    ("wasteTruckTareKg", "Waste truck empty (tare)", "kg", [col(WD, 7, True)]),
+    ("wasteTruckGrossKg", "Waste truck loaded (gross)", "kg", [col(WD, 8, True)]),
+    ("wasteTruckNetKg", "Waste truck net", "kg", [col(WD, 9, True)]),
+    ("wasteTruckPrice", "Price of a waste truck (HT)", "CFA", [col(WD, 12, True)]),
+    ("shellTruckTareKg", "Shell truck empty (tare)", "kg", [col(SD, 7, True)]),
+    ("shellTruckGrossKg", "Shell truck loaded (gross)", "kg", [col(SD, 8, True)]),
+    ("shellTruckNetKg", "Shell truck net", "kg", [col(SD, 9, True)]),
 ]
 
 

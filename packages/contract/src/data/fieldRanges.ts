@@ -137,6 +137,20 @@ export const USUAL_RANGES = {
   siloNutCount: { min: 50, max: 350, unit: "nuts per kg", n: 103 },
   /** Weight of a silo sample: 103 readings, 1st–99th percentile 1,000–2,000 g. */
   siloSampleG: { min: 900, max: 2100, unit: "g", n: 103 },
+  /** Waste truck empty (tare): 190 readings, 1st–99th percentile 5,866.6–15,372.2 kg. */
+  wasteTruckTareKg: { min: 4000, max: 17000, unit: "kg", n: 190 },
+  /** Waste truck loaded (gross): 190 readings, 1st–99th percentile 8,244.3–23,654.8 kg. */
+  wasteTruckGrossKg: { min: 6000, max: 26000, unit: "kg", n: 190 },
+  /** Waste truck net: 190 readings, 1st–99th percentile 2,373.52–9,905.3 kg. */
+  wasteTruckNetKg: { min: 1000, max: 11000, unit: "kg", n: 190 },
+  /** Price of a waste truck (HT): 190 readings, 1st–99th percentile 35,000–80,000 CFA. */
+  wasteTruckPrice: { min: 30000, max: 85000, unit: "CFA", n: 190 },
+  /** Shell truck empty (tare): 519 readings, 1st–99th percentile 14,807.2–22,528.2 kg. */
+  shellTruckTareKg: { min: 14000, max: 24000, unit: "kg", n: 519 },
+  /** Shell truck loaded (gross): 519 readings, 1st–99th percentile 37,083.4–53,082.8 kg. */
+  shellTruckGrossKg: { min: 34000, max: 56000, unit: "kg", n: 519 },
+  /** Shell truck net: 519 readings, 1st–99th percentile 15,305.4–34,395.6 kg. */
+  shellTruckNetKg: { min: 12000, max: 38000, unit: "kg", n: 519 },
 } as const satisfies Record<string, UsualRange>;
 
 export type UsualRangeKey = keyof typeof USUAL_RANGES;

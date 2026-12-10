@@ -71,3 +71,10 @@ moisture over 100 %, more than the 1,000 g sample) is refused.
 | Shell at issue (`issueShellG`) | **655 – 715 g** | 124 | 659.92 – 707 | 657 – 707 | 0 | Factory Warehouse transfer to production |
 | Nut count of a silo sample (`siloNutCount`) | **50 – 350 nuts per kg** | 103 | 108.02 – 327.84 | 106 – 328 | 0 | Production silo check (Wholes Manual Calibration) |
 | Weight of a silo sample (`siloSampleG`) | **900 – 2,100 g** | 103 | 1,000 – 2,000 | 1,000 – 5,000 | 1 | Production silo check (Wholes Manual Calibration) |
+| Waste truck empty (tare) (`wasteTruckTareKg`) | **4,000 – 17,000 kg** | 190 | 5,866.6 – 15,372.2 | 3,240 – 15,610 | 2 | Waste Management Dispatch Tracker |
+| Waste truck loaded (gross) (`wasteTruckGrossKg`) | **6,000 – 26,000 kg** | 190 | 8,244.3 – 23,654.8 | 4,010 – 24,520 | 2 | Waste Management Dispatch Tracker |
+| Waste truck net (`wasteTruckNetKg`) | **1,000 – 11,000 kg** | 190 | 2,373.52 – 9,905.3 | 760 – 11,060 | 2 | Waste Management Dispatch Tracker |
+| Price of a waste truck (HT) (`wasteTruckPrice`) | **30,000 – 85,000 CFA** | 190 | 35,000 – 80,000 | 35,000 – 181,440 | 1 | Waste Management Dispatch Tracker |
+| Shell truck empty (tare) (`shellTruckTareKg`) | **14,000 – 24,000 kg** | 519 | 14,807.2 – 22,528.2 | 14,740 – 47,770 | 2 | Shell Dispatch Tracker |
+| Shell truck loaded (gross) (`shellTruckGrossKg`) | **34,000 – 56,000 kg** | 519 | 37,083.4 – 53,082.8 | 30,370 – 54,880 | 4 | Shell Dispatch Tracker |
+| Shell truck net (`shellTruckNetKg`) | **12,000 – 38,000 kg** | 519 | 15,305.4 – 34,395.6 | 2,770 – 35,380 | 1 | Shell Dispatch Tracker |
