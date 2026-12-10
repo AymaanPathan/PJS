@@ -8,6 +8,7 @@ import type { DayEndInput, TakeOutInput } from "@anagroci/contract/types/product
 import { currentUser, requireRole } from "../auth/plugin.js";
 import { addTakeOut, deleteTakeOut, getProductionBins, saveDayEnd } from "../services/production/productionBins.js";
 import { getBinStockReport } from "../services/production/binStock.js";
+import { addFactoryBin, listFactoryBins } from "../services/production/factoryBins.js";
 import { siteFor } from "./productionBatches.js";
 
 export async function productionBinRoutes(app: FastifyInstance) {
@@ -21,6 +22,11 @@ export async function productionBinRoutes(app: FastifyInstance) {
 
   // The production bin stock report: every production bin at the factory, read only (the client's "3. RCN Stock Report").
   app.get("/api/production/bin-stock", watchers, async (req) => getBinStockReport(await siteFor(req)));
+
+  // The factory's list of production bins (8 Dec 2026): read by everyone who sees the production bins, added to by production.
+  app.get("/api/production/factory-bins", watchers, async (req) => listFactoryBins(await siteFor(req)));
+  app.post("/api/production/factory-bins", production, async (req, reply) =>
+    reply.code(201).send(await addFactoryBin(await siteFor(req), currentUser(req), (req.body ?? {}) as { code?: string })));
 
   app.put("/api/production/batches/:code/day-ends", production, async (req) => {
     const { code } = req.params as { code: string };

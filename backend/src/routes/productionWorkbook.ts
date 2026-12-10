@@ -12,6 +12,7 @@ import { productionSite } from "../services/production/batches.js";
 import {
   commitProductionWorkbook, downloadProductionWorkbook, listProductionWorkbookUploads, previewProductionWorkbook, productionWorkbookInfo,
 } from "../services/productionWorkbook.js";
+import { commitCookerLog, downloadCookingReport, previewCookerLog } from "../services/production/cookerLogUpload.js";
 import { siteFor } from "./productionBatches.js";
 
 const XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
@@ -50,5 +51,32 @@ export async function productionWorkbookRoutes(app: FastifyInstance) {
   app.post("/api/production/workbook/:token/commit", uploaders, async (req) => {
     const { token } = req.params as { token: string };
     return commitProductionWorkbook(currentUser(req), token);
+  });
+
+  // A run's Cooking page (9 Dec 2026): the client's cooker log in (17), its cooking report out (6).
+  app.post("/api/production/batches/:code/cooker-log/preview", uploaders, async (req, reply) => {
+    const { code } = req.params as { code: string };
+    const file = await req.file();
+    if (!file) return reply.code(400).send({ error: 'No file uploaded — expected multipart field "file".' });
+    const buffer = await file.toBuffer();
+    const field = file.fields.warehouse;
+    const warehouse = field && !Array.isArray(field) && field.type === "field" ? String(field.value) : undefined;
+    const site = await productionSite(scopedWarehouse(req, warehouse) ?? warehouse);
+    return previewCookerLog(currentUser(req), site, code, buffer, file.filename);
+  });
+
+  app.post("/api/production/cooker-log/:token/commit", uploaders, async (req) => {
+    const { token } = req.params as { token: string };
+    return commitCookerLog(currentUser(req), token);
+  });
+
+  app.get("/api/production/batches/:code/cooking-report", { preHandler: requireRole("admin", "production_incharge", "factory_manager", "qfs_officer") }, async (req, reply) => {
+    const { code } = req.params as { code: string };
+    const built = await downloadCookingReport(await siteFor(req), code);
+    return reply
+      .header("Content-Type", XLSX)
+      .header("Content-Disposition", `attachment; filename="${built.filename}"`)
+      .header("X-Rows-Exported", String(built.exported))
+      .send(built.buffer);
   });
 }
