@@ -20,6 +20,12 @@ interface Props {
   "aria-label"?: string;
   /** Put on the input, so a grid can find and focus the cell (Enter moves down a column). */
   dataAttrs?: Record<`data-${string}`, string | number>;
+  /**
+   * Offers a last row to add something the list doesn't have: `onCreate` is told what was typed (maybe ""), and the caller
+   * adds it (and checks it isn't there already). `createLabel` names it, e.g. "Add a new production bin".
+   */
+  onCreate?: (typed: string) => void;
+  createLabel?: string;
 }
 
 /** Rows drawn at once. Typing narrows the rest, so a long master stays quick to open. */
@@ -29,7 +35,7 @@ const DRAWN = 100;
  * A dropdown you can type in to search: one answer, taken only from the list, never free text. A saved value the
  * list doesn't have (an older upload's) is shown and kept, never dropped: the caller says why beside the field.
  */
-export function SearchSelect({ id, value, options, onChange, placeholder = "Choose…", disabled, clearable = true, onOpen, "aria-label": ariaLabel, dataAttrs }: Props) {
+export function SearchSelect({ id, value, options, onChange, placeholder = "Choose…", disabled, clearable = true, onOpen, "aria-label": ariaLabel, dataAttrs, onCreate, createLabel = "Add a new one" }: Props) {
   const list = useMemo(() => {
     const all = options.map((o): SearchSelectOption => (typeof o === "string" ? { value: o, label: o } : o));
     return value && !all.some((o) => o.value === value) ? [{ value, label: value }, ...all] : all;
@@ -40,7 +46,14 @@ export function SearchSelect({ id, value, options, onChange, placeholder = "Choo
     c.setOpen(false);
     c.setQuery("");
     if (picked !== value) onChange(picked);
-  });
+  }, { openEmpty: Boolean(onCreate) });
+
+  function create() {
+    const typed = c.query.trim();
+    c.setOpen(false);
+    c.setQuery("");
+    onCreate?.(typed);
+  }
 
   function openAtCurrent() {
     if (disabled) return;
@@ -101,6 +114,16 @@ export function SearchSelect({ id, value, options, onChange, placeholder = "Choo
             <li className="px-3 py-2 text-[12px] text-warmstone-500">{c.shown.length - DRAWN} more: keep typing to narrow the list</li>
           )}
           {c.shown.length === 0 && <li className="px-3 py-2 text-[13px] text-warmstone-500">No match</li>}
+          {onCreate && (
+            <li
+              role="option" aria-selected={false}
+              onMouseDown={(e) => e.preventDefault()} onClick={create}
+              className="flex items-center gap-2 px-3 py-2 mt-1 border-t border-warmstone-100 cursor-pointer text-[13px] font-semibold text-brand-700 hover:bg-warmstone-100"
+            >
+              <span aria-hidden="true" className="material-symbols-outlined text-[16px]">add</span>
+              {c.query.trim() ? `${createLabel}: "${c.query.trim()}"` : createLabel}
+            </li>
+          )}
         </ul>
       )}
     </div>

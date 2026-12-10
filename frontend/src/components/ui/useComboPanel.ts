@@ -23,7 +23,7 @@ const PANEL_ROOM = 270; // max-h-64 plus the gap: below this much space under th
  * The panel is positioned from the box (fixed), like ColumnFilterMenu's, because a card's overflow-hidden would
  * clip anything hanging below it. Each option's search text is lower-cased once per list, not on every key.
  */
-export function useComboPanel<T extends ComboOption>(id: string, options: T[], onPick: (value: string) => void) {
+export function useComboPanel<T extends ComboOption>(id: string, options: T[], onPick: (value: string) => void, opts: { openEmpty?: boolean } = {}) {
   const [query, setQuery] = useState("");
   const [open, setOpen] = useState(false);
   const [pos, setPos] = useState<Position | null>(null);
@@ -59,7 +59,8 @@ export function useComboPanel<T extends ComboOption>(id: string, options: T[], o
   }, [open, active, id]);
 
   function show(startAt = 0) {
-    if (open || !input.current || options.length === 0) return;
+    // An empty list has nothing to show, unless the panel offers to add to it (SearchSelect's onCreate).
+    if (open || !input.current || (options.length === 0 && !opts.openEmpty)) return;
     const r = input.current.getBoundingClientRect();
     const below = window.innerHeight - r.bottom;
     const upward = below < PANEL_ROOM && r.top > below;
