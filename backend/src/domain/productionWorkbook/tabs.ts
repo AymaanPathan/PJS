@@ -61,10 +61,12 @@ const WEEK: TabField = { key: "week", label: "Week", derived: true };
 const MONTH: TabField = { key: "month", label: "Month", derived: true };
 
 const LOT_LINK: TabField = { key: "lotCode", label: "Lot No" };
+/** The Lot's production bin, the sheets' BIN No: worked out from the Lot, never typed on its records. */
+const LOT_BIN: TabField = { key: "factoryBin", label: "BIN No", derived: true };
 
 /** The silo stock report's own column words: "Size A++ (>25mm)". */
 export const runKgKey = (key: string) => `kg_${key}`;
-const RUN_SIZES: TabField[] = SILO_SIZES.map((s) => ({ key: runKgKey(s.key), label: `Size ${s.code} (${s.mm.replace(" ", "")})` }));
+export const RUN_SIZES: TabField[] = SILO_SIZES.map((s) => ({ key: runKgKey(s.key), label: `Size ${s.code} (${s.mm.replace(" ", "")})` }));
 
 /** The QC-2 sheet's own column words: "A++" … "DE", "< DE" (the app's earlier "A++ (g)" is still read). */
 export const gramKey = (g: SizingGrade) => `g_${g}`;
@@ -133,7 +135,6 @@ const TRUCK_GATE: TabField[] = [
   { key: "id", label: "Truck ID", isNew: true },
   { key: "driver", label: "Driver", isNew: true },
   { key: "documentsChecked", label: "Documents Checked", isNew: true, note: "Yes or No. A truck is weighed only after its documents are checked." },
-  { key: "gatePassNo", label: "Gate Pass No", isNew: true, note: "Filling this in closes the truck, and takes its net weight out of the store." },
   { key: "status", label: "Status", derived: true, isNew: true },
 ];
 
@@ -332,7 +333,8 @@ const DEFINED: Tab[] = [
       { key: "blackRejectionKg", label: "Black Rejection (Kg's)" },
       { key: "firstPassUncutKg", label: "First Pass Uncut (kg's)" },
       { key: "finalUncutKg", label: "Final Uncut (kg's)" },
-      { key: "shellDustKg", label: "Shell Dust", derived: true },
+      // Typed on most days in the client's file 7 (9 Dec 2026), so it is read on upload; blank, it is 1.5 % of the input.
+      { key: "shellDustKg", label: "Shell Dust" },
       { key: "shellKg", label: "Shell", derived: true },
       { key: "goodKg", label: "Good Kernels (kg's)", derived: true },
       { key: "finalKg", label: "Final Kernels (kg's)", derived: true },
@@ -361,6 +363,7 @@ const DEFINED: Tab[] = [
     { key: "uncutPct", label: "Uncut %", derived: true },
     v("line_run", "breakdown", "Breakdown Time (mins)", "As the sheet has it, hh:mm (00:15 is 15 minutes)."),
     { key: "cuttingHrs", label: "Cutting Hrs", derived: true },
+    { key: "gapTime", label: "Gap Time", derived: true },
   ] }, ["Line Runs", "Shelling Line wise Processing Data"]),
   entryTab("qc5_frequency", "Shelling Machine Frequency", { file: "21.Shelling Frequency Machine Report.xlsx", fields: [
     { key: "date", label: "Date" },
@@ -517,7 +520,6 @@ const DEFINED: Tab[] = [
       { key: "id", label: "Move ID" },
     ],
   },
-  entryTab("waste_water", "Cooking Waste Water", undefined, ["Waste Water"]),
   {
     id: "cooling",
     title: "Cooling",
@@ -533,6 +535,82 @@ const DEFINED: Tab[] = [
       { key: "silo", label: "Cooling Silo" },
     ],
   },
+  // Phase 6 · Borma (8 Dec 2026), each as the client's file has it. BIN No comes from the Lot; nets, loss and running hours
+  // are their formulas, worked out.
+  entryTab("borma_trolley", "Borma Loss Tally", { file: "18. Borma Loss Tally Sheet.xlsx", fields: [
+    SL_NO,
+    { key: "date", label: "DATE" },
+    WEEK,
+    MONTH,
+    v("borma_trolley", "bormaNo", "Borma No"),
+    LOT_BIN,
+    LOT_LINK,
+    v("borma_trolley", "material", "Material"),
+    v("borma_trolley", "trolleyNo", "Trolley No"),
+    v("borma_trolley", "trolleyKg", "Before Borma Trolley Weight (Kg's)"),
+    v("borma_trolley", "grossKg", "Before Borma Gross Weight (kg's)"),
+    { key: "netBeforeKg", label: "Before Borma Net Weight of Kernels (kg's)", derived: true },
+    v("borma_trolley", "afterTrolleyKg", "After Borma Trolley Weight (Kg's)"),
+    v("borma_trolley", "afterGrossKg", "After Borma Gross Weight (kg's)"),
+    { key: "netAfterKg", label: "After Borma Net Weight of Kernels (kg's)", derived: true },
+    { key: "lossKg", label: "Loss", derived: true },
+    { key: "lossPct", label: "Loss %", derived: true },
+    v("borma_trolley", "to", "To"),
+  ] }, ["Borma Trolleys", "Borma Loss Tally Sheet"]),
+  entryTab("borma_run", "Borma Machine Monitoring", { file: "20. Borma Machine Monitoring report.xlsx", fields: [
+    SL_NO,
+    { key: "date", label: "DATE" },
+    WEEK,
+    MONTH,
+    { ...LOT_BIN, label: "Bin No" },
+    LOT_LINK,
+    v("borma_run", "bormaNo", "Borma No"),
+    v("borma_run", "start", "Borma Start Time"),
+    v("borma_run", "stop", "Borma Stop Time"),
+    { key: "runningHours", label: "Running Hours", derived: true },
+    v("borma_run", "pressureBar", "Set Pressure (bar)"),
+    // The client's first cycle header reads "Cycle 1 Temp (deg C)2": kept as an alias so their file uploads.
+    { ...v("borma_run", "cycle1Temp", "Cycle 1 Temp (deg C)"), aliases: ["Cycle 1 Temp (deg C)2", "Cycle 1 temperature (°C)"] },
+    v("borma_run", "cycle1Hours", "Cycle 1 Time (hrs)"),
+    v("borma_run", "cycle2Temp", "Cycle 2 Temp (deg C)"),
+    v("borma_run", "cycle2Hours", "Cycle 2 Time (hrs)"),
+    v("borma_run", "cycle3Temp", "Cycle 3 Temp (deg C)"),
+    v("borma_run", "cycle3Hours", "Cycle 3 Time (hrs)"),
+    v("borma_run", "cycle4Temp", "Cycle 4 Temp (deg C)"),
+    v("borma_run", "cycle4Hours", "Cycle 4 Time (hrs)"),
+  ] }, ["Borma Runs", "Borma Machine Monitoring report"]),
+  entryTab("qc8", "Final Output Analysis", { file: "14. Final Output Analysis Report.xlsx", fields: [
+    { key: "date", label: "Date" },
+    WEEK,
+    LOT_LINK,
+    LOT_BIN,
+    v("qc8", "sampleG", "Sample Qty (g)"),
+    v("qc8", "nutCount", "Nut Count"),
+    v("qc8", "moisture", "Moisture"),
+    v("qc8", "goodKernelsG", "Good Kernels (g)"),
+    v("qc8", "piecesG", "Pieces (g)"),
+    v("qc8", "buttsG", "Butts (g)"),
+    v("qc8", "scorchedG", "Scorched (g)"),
+    v("qc8", "spottedG", "Spotted (g)"),
+    v("qc8", "puk3G", "PUK3 (g)"),
+    v("qc8", "shrivelledG", "Shrivilled (g)"),
+    v("qc8", "blemishG", "Blemish (g)"),
+    v("qc8", "dessertG", "Dessert/NW (g)"),
+    v("qc8", "oilG", "Oil (g)"),
+    v("qc8", "dirtyG", "Dirty (g)"),
+    v("qc8", "mechanicalDamageG", "Mechanical Damage"),
+    v("qc8", "rejectionG", "Rejection (g)"),
+    v("qc8", "huskG", "Husk (g)"),
+    { key: "goodKernelsPct", label: "Good Kernels (%)", derived: true },
+    { key: "piecesPct", label: "Pieces (%)", derived: true },
+    { key: "scorchedPct", label: "Scorched %", derived: true },
+    { key: "spottedPct", label: "Spotted %", derived: true },
+    { key: "shrivelledPct", label: "Shrivilled/ Blemished (%)", derived: true },
+    { key: "dessertPct", label: "Dessert (%)", derived: true },
+    { key: "dirtOilPct", label: "Adheting Dirt/Oil (%)", derived: true },
+    { key: "rejectionPct", label: "Rejection (%)", derived: true },
+    { key: "huskPct", label: "Husk (%)", derived: true },
+  ] }, ["Borma Quality", "Final Output Analysis Report"]),
   entryTab("qc4", "Cooling Checks", undefined, ["Cooling Checks"]),
   entryTab("qty1", "Uncut Checks", undefined, ["Uncut Checks"]),
 ];
@@ -546,10 +624,13 @@ const DEFINED: Tab[] = [
 export const STAGES: { name: string; color: string; tabs: TabId[] }[] = [
   { name: "Intake", color: "FF8D6E63", tabs: ["tally", "receipts", "checks"] },
   { name: "Calibration", color: "FFA1887F", tabs: ["siloChecks", "siloMoves"] },
-  { name: "Cooking", color: "FFE57373", tabs: ["cooking", "entry:cooker_log", "entry:waste_water", "cooling", "entry:qc4"] },
+  { name: "Cooking", color: "FFE57373", tabs: ["cooking", "entry:cooker_log", "cooling", "entry:qc4"] },
   { name: "Shelling", color: "FFFFB74D", tabs: ["shellingDays", "entry:line_run", "entry:qc5_frequency", "entry:qc5_capacity", "entry:qty1", "entry:qc6"] },
   { name: "Colour sorting", color: "FF81C784", tabs: ["sorter"] },
   { name: "By-products", color: "FF90A4AE", tabs: ["boiler", "wasteTrucks", "shellTrucks"] },
+  // Last, though it follows colour sorting on the floor (8 Dec 2026): put before By-products it would renumber the tabs
+  // the team already knows (17. Boiler Consumption …). Its rows need only a shelled Lot, which the tabs above make.
+  { name: "Borma", color: "FFBA68C8", tabs: ["entry:borma_trolley", "entry:borma_run", "entry:qc8"] },
 ];
 
 export const TABS: Tab[] = STAGES.flatMap((st) => st.tabs.map((id) => ({ id, st }))).map(({ id, st }, i) => {

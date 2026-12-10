@@ -38,6 +38,8 @@ const FACTORY_ENTITIES: Record<string, string> = {
   DayEndWeight: "Day-end weights of a production bin",
   DayEndPalletStack: "Empty pallets of a day",
   ProductionBinTakeOut: "Sent to the silos from a production bin",
+  FactoryBin: "Production bin added to the list",
+  PeelingDay: "Manual peeling day",
   ...Object.fromEntries([
     "ProductionBin", "ProductionLot", "BtmIntake", "BtmReceipt", "BtmInputQuality", "BtmTallyRow", "CalibrationRun", "SilosStockRow",
     "WholesManualCalibration", "CookingRun", "ShellingRun", "ShellingMachineSample", "ShellingFrequencySample", "ShellingLineRun",
@@ -94,7 +96,7 @@ const FIELDS: Record<string, Record<string, string>> = {
   },
   ProductionBatch: { name: "Name", startDate: "Start date", proposedBy: "Proposed by", warehouse: "Factory" },
   ProductionBatchBin: { binCode: "Source bin", plannedKg: "Planned (kg)" },
-  FactoryLot: { factoryBin: "Production bin", coolingSilo: "Cooling silo", coolingAt: "Cooking finished at" },
+  FactoryLot: { factoryBin: "Production bin", coolingSilo: "Cooling silo", coolingAt: "Cooking finished at", bags: "No of bags" },
   LotCookRun: { date: "Date", adjustedKg: "Adjusted quantity (kg)" },
   RcnReceipt: {
     batchCode: "Production run", date: "Date", cropYear: "Crop year", btmNo: "BTM No", binCode: "Source bin", dustKg: "Dust (kg)",
@@ -107,12 +109,15 @@ const FIELDS: Record<string, Record<string, string>> = {
     grossKg: "Gross weight with jute bags (kg)", kor: "KOR at issue", moisture: "Moisture at issue (%)", nutCount: "Nut count at issue",
     gkG: "Good kernel at issue (g)", immatureG: "Immature at issue (g)", spotG: "Spotted at issue (g)", rejectionG: "Rejection at issue (g)",
     oilG: "Oil at issue (g)", voidsG: "Void at issue (g)", shellG: "Shell at issue (g)", remarks: "Remarks", savedById: "Saved by",
+    bagsKgTyped: "Bags weight, typed (kg)", palletKgTyped: "Pallet weight, typed (kg)", netKgTyped: "Net issued, typed (kg)",
   },
   RcnPallet: { grossKg: "Gross weight (kg)", bags: "Bags", factoryBin: "Production bin", weighedById: "Weighed by", weighedAt: "Weighed at" },
   RcnEmptyPalletStack: { weightKg: "Empty pallets' weight (kg)", count: "Empty pallets weighed" },
   DayEndWeight: { date: "Day", factoryBin: "Production bin", dustKg: "Dust (kg)", voidsKg: "Voids (kg)", savedById: "Saved by", savedAt: "Saved at" },
   DayEndPalletStack: { date: "Day", factoryBin: "Production bin", weightKg: "Empty pallets' weight (kg)", count: "Empty pallets weighed" },
   ProductionBinTakeOut: { date: "Date", factoryBin: "Production bin", kg: "Kg sent to silos", createdById: "Sent by" },
+  FactoryBin: { code: "Production bin", warehouse: "Factory", createdById: "Added by" },
+  PeelingDay: { batchCode: "Production run", date: "Date", grades: "Kg per grade", workers: "Workers", createdById: "Recorded by" },
   RcnMoistureCheck: {
     moisture: "Moisture (%)", nutCount: "Nut count", sampleG: "Sample (g)",
     ...Object.fromEntries(CUT_TEST_GRAMS.map(([key, label]) => [key, `${label} (g)`])),

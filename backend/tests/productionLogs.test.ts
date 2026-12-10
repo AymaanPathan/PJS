@@ -36,6 +36,7 @@ async function cleanup() {
   await prisma.bin.deleteMany({ where: { code: BIN } });
   await prisma.changeLog.deleteMany({ where: { user: { username: { startsWith: "plog-" } } } });
   await prisma.user.deleteMany({ where: { username: { startsWith: "plog-" } } });
+  await prisma.factoryBin.deleteMany({ where: { warehouse: SITE } });
   await prisma.warehouse.deleteMany({ where: { name: SITE } });
 }
 
@@ -61,6 +62,8 @@ let second = "";
 beforeAll(async () => {
   await cleanup();
   await prisma.warehouse.create({ data: { name: SITE, kind: "FACTORY", type: "CENTRAL", code: "PLOG" } });
+  // A pallet's production bin is picked from the factory's list (8 Dec 2026).
+  await prisma.factoryBin.createMany({ data: [{ warehouse: SITE, code: "ANA-01" }] });
   await prisma.bin.create({ data: { code: BIN, warehouseName: SITE } });
   // Stock in the Bin, outside any request: nothing here is logged, and the loads below have something to come out of.
   const r = await createReceipt(SITE, "2026-06-01");

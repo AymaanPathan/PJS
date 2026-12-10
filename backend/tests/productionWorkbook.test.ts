@@ -116,10 +116,11 @@ describe("the sample", () => {
     expect(wb.worksheets.map((w) => w.name)).toEqual([
       "1. RCN Receipts", "2. RCN Receipts summary", "3. Input RCN Quality",
       "4. Wholes Manual Calibration", "5. Silo Moves",
-      "6. Cooking Process", "7. Cooking Cycles Monitoring", "8. Cooking Waste Water", "9. Cooling", "10. Cooling Checks",
-      "11. Shelling Process", "12. Shelling Line wise Data", "13. Shelling Machine Frequency", "14. Shelling Machine Quality", "15. Uncut Checks", "16. Shell Waste Sample",
-      "17. Shelled Kernels Quality",
-      "18. Boiler Consumption", "19. Waste Management Dispatch", "20. Shell Dispatch Tracker",
+      "6. Cooking Process", "7. Cooking Cycles Monitoring", "8. Cooling", "9. Cooling Checks",
+      "10. Shelling Process", "11. Shelling Line wise Data", "12. Shelling Machine Frequency", "13. Shelling Machine Quality", "14. Uncut Checks", "15. Shell Waste Sample",
+      "16. Shelled Kernels Quality",
+      "17. Boiler Consumption", "18. Waste Management Dispatch", "19. Shell Dispatch Tracker",
+      "20. Borma Loss Tally", "21. Borma Machine Monitoring", "22. Final Output Analysis",
     ]);
     expect(wb.worksheets.every((w) => w.actualRowCount === 1)).toBe(true);
     // Nothing says "New": not a tab name, not a header, not a header's note.
@@ -130,7 +131,7 @@ describe("the sample", () => {
     // One colour per stage on the tab strip: the three Intake tabs share one, Cooking another.
     const color = (name: string) => wb.getWorksheet(name)!.properties.tabColor?.argb;
     expect(color("1. RCN Receipts")).toBe(color("3. Input RCN Quality"));
-    expect(color("6. Cooking Process")).toBe(color("10. Cooling Checks"));
+    expect(color("6. Cooking Process")).toBe(color("9. Cooling Checks"));
     expect(color("1. RCN Receipts")).not.toBe(color("6. Cooking Process"));
     expect(built.filename).toBe("ANAGROCI - Production - Sample.xlsx");
   });

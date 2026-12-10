@@ -4,7 +4,7 @@
  * about (a truck's empty readings, a drying round waiting for its check, a load waiting for moisture…), so the list can't
  * disagree with the pages the checks are taken on. Sections and their rules are the contract's (domain/qualityChecks.ts).
  */
-import { RCN_CHECK_POINTS, qualityAt } from "@anagroci/contract/domain/rcnReceipt";
+import { qualityAt } from "@anagroci/contract/domain/rcnReceipt";
 import { missingFields, phaseFor, PHASES, stageGate } from "@anagroci/contract/domain/phaseGate";
 import {
   QUALITY_SUBMISSION_INFO, formSubmissionSection, sectionsAt, sortQualityItems,
@@ -162,11 +162,11 @@ async function productionItems(site: string): Promise<QualityCheckItem[]> {
 
   for (const r of await listRcnReceipts(site)) {
     const reference = `Load ${r.id} · BTM ${r.btmNo} from ${r.binCode} · ${runName(r.batchCode)}`;
-    // Each point is its own check (4 Dec 2026): at issue when the warehouse gives the load, at intake when production takes it.
-    for (const point of RCN_CHECK_POINTS) {
+    // Only the intake check: QFS no longer checks the load at issue (user, 8 Dec 2026).
+    for (const point of ["intake"] as const) {
       const { checks, quality, request: ask } = qualityAt(r, point);
-      const section = point === "issue" ? "production_issue" : "production_intake";
-      const title = point === "issue" ? "Quality check at issue" : "Quality check of the load";
+      const section = "production_intake";
+      const title = "Quality check of the load";
       const link = { kind: "load" as const, runCode: r.batchCode, loadId: r.id, point };
       // Only what the Warehouse Incharge asked for (30 Nov 2026): a load nobody asked about isn't the QFS Officer's yet.
       if (quality === "asked" && ask) {

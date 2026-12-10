@@ -21,7 +21,7 @@ import { isIsoDate } from "@anagroci/contract/domain/dateFormat";
 import { WASTE_CATEGORIES, streamFromCategory, truckCategory, type Stream } from "@anagroci/contract/domain/byProducts";
 import { SILO_SIZES, SIZING_GRADES, samplingPointFromWord, siloFromWord, siloLabel, type SizingGrams } from "@anagroci/contract/domain/calibration";
 import { ENTRY_DEFS, normalizeEntryValues, type EntryKind } from "@anagroci/contract/domain/lotEntries";
-import { SHELLING_KG_FIELDS } from "@anagroci/contract/domain/shelling";
+import { SHELLING_KG_FIELDS, shellDustWorkedOut } from "@anagroci/contract/domain/shelling";
 import { CUT_TEST_GRAMS, sameBtmAndBin } from "@anagroci/contract/domain/rcnReceipt";
 import { palletBagsKg, palletError, weighingTotals } from "@anagroci/contract/domain/rcnWeighing";
 import type { MoistureCheckInput } from "@anagroci/contract/types/rcnReceipt";
@@ -62,13 +62,13 @@ export interface TabResult {
 }
 
 /** One uploaded row, re-keyed from the file's headers to the tab's keys; only the columns the file has. */
-type Cells = Map<string, string | null>;
+export type Cells = Map<string, string | null>;
 type Outcome = "created" | "changed" | "unchanged";
 
 /** A row the file got wrong in a way the rules never see (a cell, a missing link): reported like a rule's refusal. */
 const refuse = (message: string): never => { throw new ValidationError(message); };
 
-const upper = (v: string | null) => (v ?? "").trim().toUpperCase();
+export const upper = (v: string | null) => (v ?? "").trim().toUpperCase();
 const same = (a: string | null | undefined, b: string | null | undefined) => (a ?? "").trim() === (b ?? "").trim();
 const label = (tab: Tab, key: string) => tab.fields.find((f) => f.key === key)?.label ?? key;
 
@@ -323,7 +323,7 @@ async function tallyTab(ctx: ProductionCtx, tab: Tab, rows: { rowNumber: number;
 // ── Phase 2: Calibration ─────────────────────────────────────────────────────────────────────────
 
 /** Kg or grams compare as numbers: Excel hands 2335 back for a cell the screen saved as "2335.0". */
-const sameNumber = (a: string | null | undefined, b: string | null | undefined) => {
+export const sameNumber = (a: string | null | undefined, b: string | null | undefined) => {
   const [x, y] = [(a ?? "").trim(), (b ?? "").trim()];
   return x === y || (x !== "" && y !== "" && Number(x) === Number(y));
 };
@@ -465,8 +465,13 @@ async function shellingDayRow(ctx: ProductionCtx, cells: Cells): Promise<Outcome
   const date = (cells.get("date") ?? "").trim();
   const input = (cells.get("inputKg") ?? "").trim();
   const kg = Object.fromEntries(SHELLING_KG_FIELDS.map(([k]) => [k, cells.get(k) ?? undefined]));
+  // A day saved with no shell dust has 1.5 % of its input (the sheet's formula): the export writes that figure, and it
+  // comes back as the same day.
+  // A file without the column says nothing about it.
+  const savedKg = (d: { inputKg: string } & Record<string, unknown>, k: string) =>
+    k === "shellDustKg" && !d[k] && cells.has(k) ? shellDustWorkedOut(d.inputKg) : (d[k] as string | null);
   const sameDay = (d: { date: string; inputKg: string } & Record<string, unknown>) =>
-    same(date, d.date) && sameNumber(input, d.inputKg) && SHELLING_KG_FIELDS.every(([k]) => sameNumber(kg[k], d[k] as string | null));
+    same(date, d.date) && sameNumber(input, d.inputKg) && SHELLING_KG_FIELDS.every(([k]) => sameNumber(kg[k], savedKg(d, k) === null ? null : String(savedKg(d, k))));
   if (raw) {
     const id = Number(raw);
     const saved = Number.isInteger(id) ? await ctx.tx.shellingDay.findFirst({ where: { id, lot: { batch: { warehouse: ctx.site } } } }) : null;
@@ -511,7 +516,7 @@ async function sorterRow(ctx: ProductionCtx, cells: Cells): Promise<Outcome> {
   return entryRow(ctx, point.kind, cells);
 }
 
-/** The file fills a truck in as it moves through the gate, as the screen does, until its gate pass closes it. */
+/** The file fills a truck in as it moves through the gate, as the screen does, until both weights and the vendor close it. */
 async function truckRow(ctx: ProductionCtx, tab: Tab, cells: Cells, sample: (key: string, changes: Change[]) => void): Promise<Outcome> {
   const raw = (cells.get("id") ?? "").trim();
   const text = (k: string) => (cells.get(k) ?? "").trim();
@@ -524,22 +529,22 @@ async function truckRow(ctx: ProductionCtx, tab: Tab, cells: Cells, sample: (key
   }
   const input = {
     stream, date: text("date"), truckNo: text("truckNo"), driver: text("driver"), documentsChecked: text("documentsChecked").toLowerCase() === "yes",
-    tareKg: text("tareKg"), grossKg: text("grossKg"), slipNo: text("slipNo"), buyer: text("buyer"), category: text("category"), price: text("price"), gatePassNo: text("gatePassNo"),
+    tareKg: text("tareKg"), grossKg: text("grossKg"), slipNo: text("slipNo"), buyer: text("buyer"), category: text("category"), price: text("price"),
   };
   if (!raw) {
     const twins = await ctx.tx.truckMovement.findMany({ where: { warehouse: ctx.site, date: input.date, truckNo: input.truckNo, stream: input.stream ?? "" } });
-    if (twins.some((t) => same(t.slipNo, input.slipNo) && sameNumber(t.tareKg, input.tareKg) && sameNumber(t.grossKg, input.grossKg) && same(t.gatePassNo, input.gatePassNo))) return "unchanged";
+    if (twins.some((t) => same(t.slipNo, input.slipNo) && sameNumber(t.tareKg, input.tareKg) && sameNumber(t.grossKg, input.grossKg))) return "unchanged";
     await addTruckIn(ctx.tx, ctx.site, ctx.actor.id, input);
     return "created";
   }
   const id = Number(raw);
   const saved = Number.isInteger(id) ? await ctx.tx.truckMovement.findFirst({ where: { id, warehouse: ctx.site } }) : null;
   if (!saved) return refuse(`Truck ${raw} doesn't exist at ${ctx.site}. Leave the Truck ID blank to add a new truck.`);
-  const now: Record<string, string> = { date: saved.date, truckNo: saved.truckNo, driver: saved.driver ?? "", slipNo: saved.slipNo ?? "", tareKg: saved.tareKg ?? "", grossKg: saved.grossKg ?? "", buyer: saved.buyer ?? "", category: tab.id === "wasteTrucks" ? truckCategory(saved.stream as Stream, saved.category) : saved.category ?? "", price: saved.price ?? "", gatePassNo: saved.gatePassNo ?? "", documentsChecked: saved.documentsChecked ? "Yes" : "No" };
+  const now: Record<string, string> = { date: saved.date, truckNo: saved.truckNo, driver: saved.driver ?? "", slipNo: saved.slipNo ?? "", tareKg: saved.tareKg ?? "", grossKg: saved.grossKg ?? "", buyer: saved.buyer ?? "", category: tab.id === "wasteTrucks" ? truckCategory(saved.stream as Stream, saved.category) : saved.category ?? "", price: saved.price ?? "", documentsChecked: saved.documentsChecked ? "Yes" : "No" };
   const changes = Object.keys(now).filter((k) => cells.has(k) && !sameNumber(text(k), now[k])).map((k) => ({ column: label(tab, k), from: now[k]!, to: text(k) }));
   if (!changes.length && input.stream === saved.stream) return "unchanged";
   // A column this tab doesn't have (file 16 has no Category) keeps what is saved, never blanked by its absence.
-  const kept = { driver: saved.driver ?? "", slipNo: saved.slipNo ?? "", buyer: saved.buyer ?? "", category: saved.category ?? "", price: saved.price ?? "", gatePassNo: saved.gatePassNo ?? "", documentsChecked: saved.documentsChecked };
+  const kept = { driver: saved.driver ?? "", slipNo: saved.slipNo ?? "", buyer: saved.buyer ?? "", category: saved.category ?? "", price: saved.price ?? "", documentsChecked: saved.documentsChecked };
   await updateTruckIn(ctx.tx, ctx.site, id, { ...input, ...Object.fromEntries(Object.entries(kept).filter(([k]) => !cells.has(k))) });
   sample(`Truck ${raw}`, changes);
   return "changed";
@@ -602,7 +607,7 @@ async function startRunForNewBins(ctx: ProductionCtx, sheets: { tab: Tab; rows: 
  * The uploaded sheet's headers → the tab's keys, by the column's word or one of its older ones. Our own derived columns
  * are skipped quietly; strangers are reported.
  */
-function cellsOf(tab: Tab, sheet: ParsedSheet, notices: string[]) {
+export function cellsOf(tab: Tab, sheet: ParsedSheet, notices: string[]) {
   const byLabel = new Map(tab.fields.flatMap((f) => [f.label, ...(f.aliases ?? [])].map((w) => [tabHeader(w), f] as const)));
   const timeKeys = new Set(tab.fields.filter((f) => f.time).map((f) => f.key));
   const unknown = sheet.headers.filter((h) => !byLabel.has(tabHeader(h)));

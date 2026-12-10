@@ -215,7 +215,7 @@ const BATCH_INCLUDE = {
           submittedBy: { select: { displayName: true } }, reviewedBy: { select: { displayName: true } },
         },
       },
-      shellingDays: { select: { inputKg: true, wholesKg: true, piecesKg: true, rejectionKg: true, oilKg: true, blackRejectionKg: true, createdAt: true, createdBy: { select: { displayName: true } } } },
+      shellingDays: { select: { inputKg: true, wholesKg: true, piecesKg: true, rejectionKg: true, oilKg: true, blackRejectionKg: true, shellDustKg: true, createdAt: true, createdBy: { select: { displayName: true } } } },
     },
   },
 } satisfies Prisma.ProductionBatchInclude;
@@ -332,7 +332,7 @@ function lotHistory(l: BatchRow["lots"][number]): BatchHistoryEntry[] {
       return reviewedHistory(`Lot ${l.code} ${def.check}${about}: ${said}`, `Lot ${l.code} ${def.check}`, e);
     }),
     ...l.shellingDays.map((d) => {
-      const f = shellingFigures({ inputKg: d.inputKg, wholesKg: d.wholesKg ?? "", piecesKg: d.piecesKg ?? "", rejectionKg: d.rejectionKg ?? "", oilKg: d.oilKg ?? "", blackRejectionKg: d.blackRejectionKg ?? "" });
+      const f = shellingFigures({ inputKg: d.inputKg, wholesKg: d.wholesKg ?? "", piecesKg: d.piecesKg ?? "", rejectionKg: d.rejectionKg ?? "", oilKg: d.oilKg ?? "", blackRejectionKg: d.blackRejectionKg ?? "", shellDustKg: d.shellDustKg ?? "" });
       return { at: d.createdAt.toISOString(), text: `Lot ${l.code} shelled: ${kgText(Number(d.inputKg))} in, ${kgText(f.finalKg)} kernels (${f.yieldPct.toFixed(2)} % good), ${kgText(f.shellKg)} shell`, actor: d.createdBy.displayName };
     }),
   ];

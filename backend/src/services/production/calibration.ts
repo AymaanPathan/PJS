@@ -17,7 +17,8 @@ import {
   isSiloSize, type SamplingPoint, type SiloCook, type SiloIn, type SiloSize, type SizingDecision, type SizingGrams,
 } from "@anagroci/contract/domain/calibration";
 import type { MoistureCheckStatus } from "@anagroci/contract/domain/rcnReceipt";
-import { runFacts, weighingsOf } from "./productionBins.js";
+import { dayEndGroupsOf, runFacts, weighingsOf } from "./productionBins.js";
+import { takeOutShares } from "@anagroci/contract/domain/dayEndWeights";
 import type {
   BatchCalibration, ManualCalibration, SiloStockReport, ManualCalibrationInput, SizingCheck, SizingCheckInput,
 } from "@anagroci/contract/types/calibration";
@@ -51,10 +52,18 @@ export async function siloMovements(tx: Tx | typeof prisma, site: string, batchC
     }),
   ]);
   const weighings = weighingsOf(facts);
+  // A take-out's net, or its gross while its day's net isn't known (8 Dec 2026): each run's bins on their own, like their day-ends.
+  const groups = dayEndGroupsOf(facts);
+  const runOfLoad = new Map(facts.loads.map((l) => [l.id, l.batchCode]));
+  const sendsIn = codes.flatMap((code) => {
+    const mine = facts.takeOuts.filter((t) => t.batchCode === code);
+    const shares = takeOutShares(groups.filter((g) => runOfLoad.get(g.loadIds[0]!) === code), mine);
+    return mine.map((t, i) => ({ batchCode: t.batchCode, factoryBin: t.factoryBin, date: t.date, kg: shares[i]!.netKg + shares[i]!.pendingGrossKg, pendingGrossKg: shares[i]!.pendingGrossKg }));
+  });
   return {
     ins: [
       ...facts.loads.filter((l) => weighings.get(l.id)?.source === "load").map((l) => ({ batchCode: l.batchCode, factoryBin: null, date: l.date, kg: weighings.get(l.id)!.toSilosKg })),
-      ...facts.takeOuts.map((t) => ({ batchCode: t.batchCode, factoryBin: t.factoryBin, date: t.date, kg: Number(t.kg) || 0 })),
+      ...sendsIn,
     ],
     cooks: lots.flatMap((l) => lotCookFigures(l.runs.map((r) => ({ date: r.date, sizes: runSizes(r), adjustedKg: r.adjustedKg })), l.entries.map(cookerLoad)).cookDays
       .map((d) => ({ ...d, batchCode: l.batchCode, lotCode: l.code, factoryBin: l.factoryBin }))),

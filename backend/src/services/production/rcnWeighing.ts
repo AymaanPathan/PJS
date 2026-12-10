@@ -16,6 +16,8 @@ import { prisma } from "../../db.js";
 import { ValidationError } from "../../domain/validation.js";
 import { blankToNull, loadView, receiptAt, type Actor } from "./rcnReceipts.js";
 import { assertStocksAfter, stockSnapshot } from "./productionBins.js";
+import { factoryBinCode } from "@anagroci/contract/domain/factoryBins";
+import { listFactoryBins } from "./factoryBins.js";
 
 /** fromUpload: a production workbook recording loads that already happened, not held back by the source bin's stock. */
 type WeighOpts = { fromUpload?: boolean };
@@ -39,7 +41,18 @@ async function palletAt(tx: Prisma.TransactionClient, site: string, palletId: nu
   return pallet;
 }
 
+/**
+ * On screen a pallet's production bin is picked from the factory's list (8 Dec 2026), and a new bin is added to the list
+ * first, so a typo can't start a bin of its own. A pallet keeps a bin it already had. An upload records what its sheet says.
+ */
+async function assertListedBin(site: string, input: RcnPalletInput, had?: string): Promise<void> {
+  const code = factoryBinCode(input.factoryBin);
+  if (!code || code === factoryBinCode(had)) return;
+  if (!(await listFactoryBins(site)).includes(code)) throw new ValidationError(`Production bin ${code} isn't in the list. Choose it from the list, or add it as a new production bin first.`);
+}
+
 export async function addPallet(site: string, actor: Actor, receiptId: string, input: RcnPalletInput): Promise<RcnReceipt> {
+  await assertListedBin(site, input);
   return loadView(await prisma.$transaction((tx) => addPalletIn(tx, site, actor, receiptId, input)));
 }
 
@@ -68,6 +81,8 @@ export async function addPalletsIn(tx: Prisma.TransactionClient, site: string, a
 
 /** A typo on the scale is corrected in place; the pallet keeps its number. */
 export async function updatePallet(site: string, actor: Actor, palletId: number, input: RcnPalletInput): Promise<RcnReceipt> {
+  const had = await prisma.rcnPallet.findFirst({ where: { id: palletId, rcnReceipt: { batch: { warehouse: site } } }, select: { factoryBin: true } });
+  await assertListedBin(site, input, had?.factoryBin);
   return loadView(await prisma.$transaction((tx) => updatePalletIn(tx, site, actor, palletId, input)));
 }
 

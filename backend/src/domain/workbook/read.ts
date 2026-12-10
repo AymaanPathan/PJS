@@ -8,8 +8,9 @@ import { ValidationError } from "../validation.js";
 import type { ParsedSheet, ParsedWorkbook } from "./types.js";
 
 // Per sheet. WarehouseDischarge alone has 123 columns, so the old importers' 100-column guard
-// (services/imports.ts) would reject a normal export; this one is sized for our own tables.
-const MAX_ROWS = 20_000;
+// (services/imports.ts) would reject a normal export; this one is sized for our own tables. The client's own cooker log
+// (17. Cooking Cycles Monitoring, Online sheet) had 20,697 lines by Dec 2026 and grows ~190 a day, hence 60,000.
+const MAX_ROWS = 60_000;
 const MAX_COLS = 200;
 
 const isBlankCell = (v: unknown) => v === null || v === undefined || v === "";

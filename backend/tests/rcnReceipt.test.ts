@@ -27,6 +27,7 @@ async function cleanup() {
   await prisma.receipt.deleteMany({ where: { warehouse: SITE } });
   await prisma.bin.deleteMany({ where: { code: { startsWith: "RRT-" } } });
   await prisma.user.deleteMany({ where: { username: { startsWith: "rrt-" } } });
+  await prisma.factoryBin.deleteMany({ where: { warehouse: SITE } });
   await prisma.warehouse.deleteMany({ where: { name: SITE } });
 }
 
@@ -51,6 +52,8 @@ const call = (who: string, method: "GET" | "POST" | "PUT" | "DELETE", url: strin
 beforeAll(async () => {
   await cleanup();
   await prisma.warehouse.create({ data: { name: SITE, kind: "FACTORY", type: "CENTRAL", code: "RRT" } });
+  // A pallet's production bin is picked from the factory's list (8 Dec 2026).
+  await prisma.factoryBin.createMany({ data: [{ warehouse: SITE, code: "ANA-03B" }, { warehouse: SITE, code: "ANA-10" }] });
   for (const code of ["RRT-03B", "RRT-10", "RRT-11"]) await prisma.bin.create({ data: { code } });
   await lotInBin("RRT-03B", "2950400");
   await lotInBin("RRT-10", "878200");
@@ -215,29 +218,28 @@ describe("Quality check (Phase 1, step 2): the warehouse asks, the QFS Officer c
     // Saved again to correct it; a possible but unusual value is kept.
     expect((await call("wi", "PUT", `/api/production/rcn-receipts/${r.id}/issue`, { ...row, avgBagKg: "1", remarks: "Direct Issue from Bin due to Low moisture" })).statusCode).toBe(200);
     expect((await load(r.id)).issue).toMatchObject({ avgBagKg: "1", remarks: "Direct Issue from Bin due to Low moisture" });
-    for (const body of [{ ...row, grossKg: "abc" }, { ...row, rcnType: "Wet" }, { ...row, bags: "" }, { ...row, bags: "644.5" }]) {
+    // 7 Dec 2026: a worked-out figure typed over wins, and the net comes off the typed bags weight; cleared, it is worked out again.
+    const typed = await call("wi", "PUT", `/api/production/rcn-receipts/${r.id}/issue`, { ...row, bagsKgTyped: "450", palletKgTyped: "1800" });
+    expect(typed.json().issue).toMatchObject({ bagsKg: 450, palletKg: 1800, netKg: 47925 });
+    expect((await call("wi", "PUT", `/api/production/rcn-receipts/${r.id}/issue`, { ...row, netKgTyped: "47900" })).json().issue).toMatchObject({ bagsKg: 444.36, netKg: 47900 });
+    // Every field is required but the remarks; an undried load has no dry bin.
+    expect((await call("wi", "PUT", `/api/production/rcn-receipts/${r.id}/issue`, { ...row, rcnType: "Undried RCN", dryBin: "" })).statusCode).toBe(200);
+    for (const body of [{ ...row, grossKg: "abc" }, { ...row, rcnType: "Wet" }, { ...row, bags: "" }, { ...row, bags: "644.5" }, { ...row, pallets: "" }, { ...row, avgPalletKg: "" }, { ...row, bagsInStock: "" }, { ...row, dryBin: "" }]) {
       expect((await call("wi", "PUT", `/api/production/rcn-receipts/${r.id}/issue`, body)).statusCode, JSON.stringify(body)).toBe(422);
     }
     expect((await call("qfs", "PUT", `/api/production/rcn-receipts/${r.id}/issue`, row)).statusCode).toBe(403);
   });
 
-  // 4 Dec 2026: the quality at issue is its own check, asked for, taken by the QFS Officer and approved like the one at intake.
-  it("the check at issue goes to the QFS Officer and the Warehouse Incharge approves it, without touching the intake check", async () => {
+  // 8 Dec 2026, user: QFS no longer checks the load at issue. Its one quality check is at intake.
+  it("asks QFS for no check at issue, and the QFS Officer can't send one", async () => {
     const r = (await call("wi", "POST", "/api/production/rcn-receipts", { batchCode: "RRT-ANA-03B", date: "2026-07-22", btmNo: "115", binCode: "RRT-10" })).json();
-    // Not asked: the QFS Officer can't send it.
-    expect((await call("qfs", "POST", `/api/production/rcn-receipts/${r.id}/moisture-checks`, { ...btm1001, point: "issue", decision: "ok" })).statusCode).toBe(422);
+    const row = { rcnType: "Dry RCN", binStatus: "Running", dryBin: "ANA-01", bagsInStock: "644", bags: "644", avgBagKg: "0.69", pallets: "25", avgPalletKg: "71.32", grossKg: "48375" };
+    expect((await call("wi", "PUT", `/api/production/rcn-receipts/${r.id}/issue`, row)).statusCode).toBe(200);
     const asked = await call("wi", "POST", "/api/quality-requests", { kind: "production_issue", scope: { kind: "load", loadId: r.id } });
-    expect(asked.statusCode).toBeLessThan(300);
-    expect(await load(r.id)).toMatchObject({ issueQuality: "asked", quality: "not_asked" });
-    const list = (await call("qfs", "GET", "/api/quality-checks")).json();
-    expect(JSON.stringify(list)).toContain(`load-issue-${r.id}`);
-    const sent = await call("qfs", "POST", `/api/production/rcn-receipts/${r.id}/moisture-checks`, { ...btm1001, point: "issue", decision: "ok" });
-    expect(sent.statusCode).toBe(201);
-    expect(sent.json()).toMatchObject({ issueQuality: "pending_approval", quality: "not_asked", moistureChecks: [] });
-    const check = sent.json().issueChecks[0];
-    expect(check).toMatchObject({ point: "issue", status: "submitted" });
-    expect((await call("wi", "POST", `/api/production/moisture-checks/${check.id}/approve`)).statusCode).toBe(200);
-    expect(await load(r.id)).toMatchObject({ issueQuality: "ok", issueQualityRequest: null, quality: "not_asked" });
+    expect(asked.statusCode).toBe(422);
+    expect((await call("qfs", "POST", `/api/production/rcn-receipts/${r.id}/moisture-checks`, { ...btm1001, point: "issue", decision: "ok" })).statusCode).toBe(422);
+    expect(await load(r.id)).toMatchObject({ issueQuality: "not_asked", quality: "not_asked" });
+    expect(JSON.stringify((await call("qfs", "GET", "/api/quality-checks")).json())).not.toContain(`load-issue-${r.id}`);
   });
 
   it("refuses only what can't be right; a possible value outside the usual range is saved", async () => {
@@ -286,6 +288,24 @@ describe("Weighing (Phase 1, steps 3–4): production's", () => {
   it("is production's alone: not the warehouse's, the QFS Officer's or the Factory Manager's", async () => {
     for (const who of ["wi", "qfs", "fm"]) expect((await call(who, "POST", `/api/production/rcn-receipts/${id}/pallets`, pallet("2308.9", "30"))).statusCode, who).toBe(403);
     expect((await call("wi", "PUT", `/api/production/batches/RRT-ANA-03B/day-ends`, { date: "2026-07-19", factoryBin: "ANA-10", emptyPallets: [{ weightKg: "300" }] })).statusCode).toBe(403);
+  });
+
+  // 8 Dec 2026, user: a pallet's production bin comes from the factory's list; a new one is added to it, never twice.
+  it("picks a pallet's production bin from the list, and adds a new bin only once", async () => {
+    const bins = async () => (await call("pi", "GET", "/api/production/factory-bins")).json();
+    expect(await bins()).toEqual(["ANA-03B", "ANA-10"]);
+    // A bin not in the list can't be weighed into from the screen.
+    const unlisted = await call("pi", "POST", `/api/production/rcn-receipts/${id}/pallets`, pallet("2308.9", "30", "ANA-77"));
+    expect(unlisted.statusCode).toBe(422);
+    expect(unlisted.json().error).toMatch(/ANA-77 isn't in the list/);
+    // Added once; the same bin again, or another spelling of it, is refused.
+    const added = await call("pi", "POST", "/api/production/factory-bins", { code: " ana-12 " });
+    expect(added.statusCode).toBe(201);
+    expect(added.json()).toEqual(["ANA-03B", "ANA-10", "ANA-12"]);
+    expect((await call("pi", "POST", "/api/production/factory-bins", { code: "ANA-12" })).json().error).toMatch(/ANA-12 is already in the list/);
+    expect((await call("pi", "POST", "/api/production/factory-bins", { code: "ANA-3B" })).json().error).toMatch(/ANA-3B is the same bin as ANA-03B/);
+    // The warehouse team doesn't add production bins.
+    expect((await call("wi", "POST", "/api/production/factory-bins", { code: "ANA-13" })).statusCode).toBe(403);
   });
 
   it("doesn't wait for the quality: a load the QFS Officer is still asked about is weighed", async () => {

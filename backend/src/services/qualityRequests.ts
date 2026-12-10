@@ -94,7 +94,9 @@ export async function openQualityRequest(user: Person, kind: QualityRequestKind,
   return prisma.$transaction(async (tx) => {
     const { warehouse, reference } = await requestTarget(tx, scope);
     if (scope.kind === "load") {
-      const problem = askQualityProblem(await loadQuality(tx, scope.loadId, kind === "production_issue" ? "issue" : "intake"));
+      // QFS doesn't check the load at issue (user, 8 Dec 2026): its one check is the Quality check step, at intake.
+      if (kind === "production_issue") throw new ValidationError("QFS doesn't check a load at issue. Ask for its quality check on the Quality check step.");
+      const problem = askQualityProblem(await loadQuality(tx, scope.loadId, "intake"));
       // Asked already: the same request again (two clicks, two people), not a refusal.
       if (problem && !(await tx.qualityRequest.findFirst({ where: { kind, scope: scopeKey(scope), status: { in: LIVE } }, select: { id: true } }))) {
         throw new ValidationError(problem);

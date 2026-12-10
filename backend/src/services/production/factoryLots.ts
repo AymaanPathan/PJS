@@ -10,18 +10,18 @@ import type { Prisma } from "@prisma/client";
 import { canRunProduction } from "@anagroci/contract/data/roles";
 import { SILO_SIZE_KEYS, siloLabel, type SiloSize, type SizeValues } from "@anagroci/contract/domain/calibration";
 import {
-  canColourSort, canShell, coolingCheck, coolingError, cookRunError, cookerLoad, lotBags, lotCookFigures, lotCoolingSilos, lotStatus, startLotError,
+  canColourSort, canShell, coolingCheck, coolingError, cookRunError, cookerLoad, lotBagsError, lotBagsOf, lotCookFigures, lotCoolingSilos, lotStatus, startLotError,
 } from "@anagroci/contract/domain/cooking";
 import { isIsoDate } from "@anagroci/contract/domain/dateFormat";
 import { SORTER_STREAMS, isColourSorted, sortChecks, sorterStreamKg } from "@anagroci/contract/domain/colourSort";
-import { AFTER_COOLING, AFTER_SHELLING, ENTRY_DEFS, entryError, entryNotes, isEntryKind, normalizeEntryValues, type EntryKind } from "@anagroci/contract/domain/lotEntries";
+import { AFTER_COOLING, AFTER_SHELLING, ENTRY_DEFS, entryError, entryFinishError, entryNotes, finishedValues, isEntryKind, isOpenEntry, normalizeEntryValues, type EntryKind } from "@anagroci/contract/domain/lotEntries";
+import { bormaProcess } from "@anagroci/contract/domain/borma";
 import type { MoistureCheckStatus } from "@anagroci/contract/domain/rcnReceipt";
 import { SHELLING_KG_FIELDS, shellingDayError, shellingDayNotes, shellingFigures, type ShellingKgField } from "@anagroci/contract/domain/shelling";
-import type { CoolingInput, CookRunInput, CookRunPatch, LotEntryInput, LotEntryView, LotView, ShellingDayInput, ShellingDayView } from "@anagroci/contract/types/lots";
+import type { CoolingInput, CookRunInput, CookRunPatch, LotEntryInput, LotEntryView, LotPatch, LotView, ShellingDayInput, ShellingDayView } from "@anagroci/contract/types/lots";
 import { prisma } from "../../db.js";
 import { runWhere } from "./batches.js";
 import { ForbiddenError, ValidationError } from "../../domain/validation.js";
-import { assertStoresNotShort } from "./byProducts.js";
 import { assertSilosCoverCooked, siloStockKg } from "./calibration.js";
 import { runFactoryBins } from "./productionBins.js";
 import { blankToNull, runSizes, type Actor } from "./rcnReceipts.js";
@@ -83,18 +83,39 @@ export function lotView(l: LotRow): LotView {
   const sorterKg = sorterStreamKg(shellingDays);
   const sorterStreams = SORTER_STREAMS.filter((s) => sorterKg[s] > 0);
   const sorted = sortChecks(sorterStreams, of("qc7_after"));
+  const borma = bormaProcess(of("borma_trolley").filter((e) => e.status !== "rejected"));
+  // QC-8's "No" sends the trolleys back: the same newest-approved rule as QC-4.
+  const bormaCheck = coolingCheck(of("qc8"));
   return {
     code: l.code, batchCode: l.batchCode, factoryBin: l.factoryBin,
-    status: lotStatus({ inCooling: l.coolingAt !== null, cooling, shellingDays: shellingDays.length, colourSorted: isColourSorted(sorterStreams, sorted) }),
-    date: runs[0]?.date ?? "", runs, sizes, sizesFrom: cook.source, cookedSizes, totalKg, adjustedKg, cookNotes: cook.notes, bags: lotBags(totalKg),
+    status: lotStatus({ inCooling: l.coolingAt !== null, cooling, shellingDays: shellingDays.length, colourSorted: isColourSorted(sorterStreams, sorted), dried: borma.trolleys > 0 && borma.inOven === 0 && bormaCheck === "ok" }),
+    date: runs[0]?.date ?? "", runs, sizes, sizesFrom: cook.source, cookedSizes, totalKg, adjustedKg, cookNotes: cook.notes, ...bagsOf(totalKg, l.bags),
     coolingSilo: l.coolingSilo, coolingSilos: lotCoolingSilos(loads), coolingAt: l.coolingAt,
     coolingCheck: cooling,
     entries, shellingDays, shelledKg, leftToShellKg: Math.round((shellableKg - shelledKg) * 100) / 100,
-    sorterKg, sorterStreams, sortChecks: sorted,
+    sorterKg, sorterStreams, sortChecks: sorted, borma, bormaCheck,
   };
 }
 
-async function lotAt(tx: Tx | typeof prisma, site: string, code: string): Promise<LotRow> {
+const bagsOf = (totalKg: number, typed: string | null) => {
+  const b = lotBagsOf(totalKg, typed);
+  return { bags: b.bags, bagsTyped: b.typed };
+};
+
+/** The Lot's No of Bags, corrected; required, so never cleared. A count, not a weight, so it stays correctable after cooling. */
+export async function updateLot(site: string, code: string, input: LotPatch): Promise<LotView> {
+  return lotView(await prisma.$transaction(async (tx) => {
+    const lot = await lotAt(tx, site, code);
+    if (input.bags !== undefined) {
+      const problem = lotBagsError(input.bags);
+      if (problem) throw new ValidationError(problem);
+      await tx.factoryLot.update({ where: { code: lot.code }, data: { bags: blankToNull(input.bags) } });
+    }
+    return lotAt(tx, site, lot.code);
+  }));
+}
+
+export async function lotAt(tx: Tx | typeof prisma, site: string, code: string): Promise<LotRow> {
   const row = await tx.factoryLot.findFirst({ where: { code: code.trim().toUpperCase(), batch: { warehouse: site } }, include: LOT_INCLUDE });
   if (!row) throw new ValidationError(`Lot ${code} doesn't exist at ${site}.`);
   return row;
@@ -140,6 +161,10 @@ export async function cookLotIn(tx: Tx, site: string, actorId: string, input: Co
     ? startLotError({ date, code, adjustedKg: input.adjustedKg, factoryBin: factoryBin ?? "" }, stock, (await runFactoryBins(tx, batchCode)).bins)
     : cookRunError({ date, code, sizes: input.sizes, adjustedKg: input.adjustedKg }, stock);
   if (problem) throw new ValidationError(problem);
+  // Never asked for (8 Dec 2026, user: "remove no of bags in cooking process"); an uploaded row's No of Bags is still
+  // checked and kept when the sheet has one, and a Lot without it shows its total ÷ 80.
+  const bagsProblem = lotBagsError(input.bags, false);
+  if (bagsProblem) throw new ValidationError(bagsProblem);
 
   const existing = await tx.factoryLot.findUnique({ where: { code } });
   if (existing) {
@@ -148,7 +173,7 @@ export async function cookLotIn(tx: Tx, site: string, actorId: string, input: Co
     if (existing.coolingAt) throw new ValidationError(`Lot ${code} has finished cooking; nothing more can be cooked into it.`);
   } else {
     // An uploaded row's BIN No is kept as written, like every other uploaded value.
-    await tx.factoryLot.create({ data: { code, batchCode, factoryBin, createdById: actorId } });
+    await tx.factoryLot.create({ data: { code, batchCode, factoryBin, bags: blankToNull(input.bags), createdById: actorId } });
   }
   await tx.lotCookRun.create({ data: { lotCode: code, date, ...(mode === "row" ? kgColumns(input.sizes) : {}), adjustedKg: blankToNull(input.adjustedKg), createdById: actorId } });
   return lotAt(tx, site, code);
@@ -189,7 +214,6 @@ export async function deleteCookRun(site: string, runId: number): Promise<void> 
       await tx.lotEntry.deleteMany({ where: { lotCode: run.lotCode } });
       await tx.factoryLot.delete({ where: { code: run.lotCode } });
     }
-    await assertStoresNotShort(tx, site);
   });
 }
 
@@ -236,7 +260,7 @@ export async function addLotEntryIn(tx: Tx, site: string, actor: Actor, code: st
   if (kind === "qc4" && !lot.coolingAt) throw new ValidationError(`${lot.code} hasn't finished cooking yet: press Cooking finished first.`);
   // "Cooking finished" ends a Lot's cooking: after it, no more cooker loads (its kg are then final).
   if (kind === "cooker_log" && lot.coolingAt) throw new ValidationError(`${lot.code} has finished cooking; no more cooker loads can be added.`);
-  if (AFTER_SHELLING.includes(kind) && !canColourSort(view.status)) throw new ValidationError(`${lot.code} has no shelling day record yet; the sorter has nothing of it to sort.`);
+  if (AFTER_SHELLING.includes(kind) && !canColourSort(view.status)) throw new ValidationError(`${lot.code} has no shelling day record yet; ${kind.startsWith("qc7") ? "the sorter has nothing of it to sort" : "the Borma has nothing of it to dry"}.`);
   if (kind === "qc7_after" && !view.sorterStreams.includes(input.values?.stream as never)) throw new ValidationError(`Shelling gave ${lot.code} no ${input.values?.stream ?? ""} to sort.`);
   if (AFTER_COOLING.includes(kind) && !canShell(view.status)) throw new ValidationError(`${lot.code} has not passed its moisture and temperature check (QC-4); shelling can't start on it.`);
   await tx.lotEntry.create({
@@ -273,6 +297,25 @@ export async function approveAllOfKind(site: string, actorId: string, code: stri
   }));
 }
 
+/**
+ * An open line finished (8 Dec 2026): a cooker load or a Borma run stopped, a trolley weighed after the Borma. Only the
+ * keys finishing fills in change (EntryDef.open), with the same checks as the form. Allowed after Cooking finished too:
+ * it changes no kg cooked, and a load left open would otherwise stay "cooking".
+ */
+export async function finishLotEntry(site: string, entryId: number, input: { values?: Record<string, string> }): Promise<LotView> {
+  return lotView(await prisma.$transaction(async (tx) => {
+    const e = await tx.lotEntry.findFirst({ where: { id: entryId, lot: { batch: { warehouse: site } } } });
+    const kind = e?.kind as EntryKind | undefined;
+    if (!e || !kind || !ENTRY_DEFS[kind]?.open) throw new ValidationError(`Line ${entryId} doesn't exist at ${site}, or has nothing to finish.`);
+    const values = e.values as Record<string, string>;
+    if (!isOpenEntry({ kind, status: e.status, values })) throw new ValidationError(`This ${ENTRY_DEFS[kind].title.toLowerCase()} line is already finished.`);
+    const problem = entryFinishError(kind, e.date, values, input.values ?? {});
+    if (problem) throw new ValidationError(problem);
+    await tx.lotEntry.update({ where: { id: e.id }, data: { values: normalizeEntryValues(kind, finishedValues(kind, values, input.values ?? {})) } });
+    return lotAt(tx, site, e.lotCode);
+  }));
+}
+
 /** Only the floor's own records: a quality check stays on record and a new one is added instead. */
 export async function deleteLotEntry(site: string, entryId: number): Promise<void> {
   await prisma.$transaction(async (tx) => {
@@ -281,7 +324,6 @@ export async function deleteLotEntry(site: string, entryId: number): Promise<voi
     if (e.kind === "cooker_log" && e.lot.coolingAt) throw new ValidationError(`${e.lotCode} has finished cooking; its cooker log can't be changed.`);
     if (ENTRY_DEFS[e.kind as EntryKind].who !== "floor") throw new ValidationError("A quality check stays on record: add a new one instead.");
     await tx.lotEntry.delete({ where: { id: e.id } });
-    await assertStoresNotShort(tx, site);
   });
 }
 
@@ -313,6 +355,5 @@ export async function deleteShellingDay(site: string, dayId: number): Promise<vo
     const d = await tx.shellingDay.findFirst({ where: { id: dayId, lot: { batch: { warehouse: site } } } });
     if (!d) throw new ValidationError(`Day record ${dayId} doesn't exist at ${site}.`);
     await tx.shellingDay.delete({ where: { id: d.id } });
-    await assertStoresNotShort(tx, site);
   });
 }

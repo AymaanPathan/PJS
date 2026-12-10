@@ -33,6 +33,7 @@ async function cleanup() {
   await prisma.receipt.deleteMany({ where: { warehouse: SITE } });
   await prisma.bin.deleteMany({ where: { code: { startsWith: "CAL-" } } });
   await prisma.user.deleteMany({ where: { username: { startsWith: "cal-" } } });
+  await prisma.factoryBin.deleteMany({ where: { warehouse: SITE } });
   await prisma.warehouse.deleteMany({ where: { name: SITE } });
 }
 
@@ -72,6 +73,8 @@ let loadId = "";
 beforeAll(async () => {
   await cleanup();
   await prisma.warehouse.create({ data: { name: SITE, kind: "FACTORY", type: "CENTRAL", code: "CAL" } });
+  // A pallet's production bin is picked from the factory's list (8 Dec 2026).
+  await prisma.factoryBin.createMany({ data: [{ warehouse: SITE, code: "ANA-01" }] });
   await prisma.bin.create({ data: { code: "CAL-03B" } });
   const r = await createReceipt(SITE, "2026-06-01");
   await setBranch(r.id, "n-qfs", "pass");
@@ -97,7 +100,7 @@ describe("Intake & Calibration, one stage", () => {
     const load = (await call("wi", "GET", `/api/production/rcn-receipts?batch=${BATCH}`)).json()[0];
     expect(load.status).toBe("weighing");
     expect(load).not.toHaveProperty("calibration");
-    expect((await calibration()).silos).toEqual({ inKg: 0, cookedKg: 0, stockKg: 0 });
+    expect((await calibration()).silos).toEqual({ inKg: 0, cookedKg: 0, stockKg: 0, pendingGrossKg: 0 });
     const res = await call("wi", "POST", `/api/production/rcn-receipts/${loadId}/calibration-runs`, { date: "2026-07-25", sizes: { A: "100" } });
     expect(res.statusCode).toBe(404);
   });
@@ -110,7 +113,7 @@ describe("Intake & Calibration, one stage", () => {
     // 140,000 − 19.5 bags − 2,000 pallets = 137,980.5 in; − 1,258 dust and voids = 136,722.5 in the bin.
     expect(day.json().bins).toEqual([expect.objectContaining({ factoryBin: "ANA-01", inKg: 137980.5, dustKg: 1250, voidsKg: 8, outKg: 0, balanceKg: TO_SILOS })]);
     expect((await call("wi", "GET", `/api/production/rcn-receipts?batch=${BATCH}`)).json()[0]).toMatchObject({ status: "calibrated", weighing: { closed: true, netKg: 137980.5 } });
-    expect((await calibration()).silos).toEqual({ inKg: 0, cookedKg: 0, stockKg: 0 });
+    expect((await calibration()).silos).toEqual({ inKg: 0, cookedKg: 0, stockKg: 0, pendingGrossKg: 0 });
 
     // Not more than the production bin holds, and not by the warehouse team.
     const tooMuch = await call("pi", "POST", `/api/production/batches/${BATCH}/take-outs`, { date: "2026-07-25", factoryBin: "ANA-01", kg: "136723" });
@@ -121,7 +124,7 @@ describe("Intake & Calibration, one stage", () => {
     const out = await call("pi", "POST", `/api/production/batches/${BATCH}/take-outs`, { date: "2026-07-25", factoryBin: "ANA-01", kg: String(TO_SILOS) });
     expect(out.statusCode, out.body).toBe(201);
     expect(out.json().bins[0]).toMatchObject({ outKg: TO_SILOS, balanceKg: 0 });
-    expect((await calibration()).silos).toEqual({ inKg: TO_SILOS, cookedKg: 0, stockKg: TO_SILOS });
+    expect((await calibration()).silos).toEqual({ inKg: TO_SILOS, cookedKg: 0, stockKg: TO_SILOS, pendingGrossKg: 0 });
     const texts = (await call("pi", "GET", `/api/production/batches/${BATCH}`)).json().history.map((h: { text: string }) => h.text);
     expect(texts).toContain("Day-end weights of production bin ANA-01 on 2026-07-25: empty pallets 2,000 kg, dust 1,250 kg, voids 8 kg");
     expect(texts).toContain("136,722.5 kg sent from production bin ANA-01 to the silos (2026-07-25)");
@@ -222,7 +225,7 @@ describe("QC-2 sizing check and manual calibration (Phase 2, steps 3–4)", () =
     expect(other.sizingChecks.map((c: { id: number; batchCode: string }) => [c.id, c.batchCode])).toEqual([[checkId, runId]]);
     expect(other.siloChecks.Ap.checkId).toBe(checkId);
     // The silo kg are not shared: each run's stock is only what its own weighed loads put in.
-    expect(other.silos).toEqual({ inKg: 0, cookedKg: 0, stockKg: 0 });
+    expect(other.silos).toEqual({ inKg: 0, cookedKg: 0, stockKg: 0, pendingGrossKg: 0 });
     expect(other.siloLines).toEqual([]);
   });
 
