@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
-import { dayEndGroups, loadWeighings, productionBinDays, productionBinStock, shareOut, takeOutError, takeOutsError, type LoadFacts } from "../src/domain/dayEndWeights";
+import { dayEndGroups, loadWeighings, productionBinDays, productionBinStock, shareOut, splitTakeOut, takeOutError, takeOutShares, takeOutsError, type LoadFacts } from "../src/domain/dayEndWeights";
+import { binStockLedger, binStockNow } from "../src/domain/binStockReport";
 
 // The worked example agreed with the user (1 Dec 2026): on 1 Dec three pallets of 2,300 kg (19.5 kg of bags each) go into
 // production bin ANA-10; at day end the empty pallets weigh 250 kg, dust 12 kg, voids 3 kg.
@@ -118,5 +119,52 @@ describe("sending several production bins to the silos at once", () => {
     expect(takeOutsError("2026-12-04", [{ factoryBin: "ANA-10", kg: "" }], held)).toMatch(/at least one production bin/);
     expect(takeOutsError("2026-12-04", [{ factoryBin: "ANA-10", kg: "1" }, { factoryBin: "ANA-03B", kg: "2001" }], held)).toMatch(/^Production bin ANA-03B holds 2,000 kg/);
     expect(takeOutsError("2026-12-04", [{ factoryBin: "ANA-10", kg: "1" }, { factoryBin: "ana-10", kg: "1" }], held)).toMatch(/ANA-10 is on two lines/);
+  });
+});
+
+// 8 Dec 2026, user: the floor sends RCN to the silos through the day, before its net is known; at day end the day's bags,
+// empty pallets, dust and voids come off what was sent and what is left alike ("share it out"). The bug this guards against:
+// a send of gross counted as net, which would put the dust, voids and pallet wood into the silos and the bin below zero.
+describe("sending gross to the silos before the day-end weights", () => {
+  // 1 Dec: 6,900 kg gross into ANA-10; at day end 6,591.5 net − 15 dust and voids = 6,576.5 into the bin.
+  const sent = [{ id: 1, date: "2026-12-01", factoryBin: "ANA-10", kg: "4000", basis: "gross" }];
+
+  it("puts the gross into the silos with its net pending, and takes it off the bin's gross", () => {
+    const groups = dayEndGroups([A, B], []);
+    expect(takeOutShares(groups, sent)).toEqual([{ netKg: 0, pendingGrossKg: 4000 }]);
+    expect(productionBinStock([A, B], [], sent)[0]).toMatchObject({ balanceKg: 0, outKg: 0, pendingGrossKg: 2900 });
+    expect(productionBinDays(groups, sent)[0]).toMatchObject({ sentKg: 0, sentPendingGrossKg: 4000, leftKg: 0 });
+  });
+
+  it("at day end, shares the day's losses between the silos and the bin: nothing lost, nothing below zero", () => {
+    const [share] = takeOutShares(dayEndGroups([A, B], [DAY]), sent);
+    // 4,000 of 6,900 gross is 4,000 × 6,576.5 / 6,900 net.
+    expect(share).toEqual({ netKg: 3812.46, pendingGrossKg: 0 });
+    const [bin] = productionBinStock([A, B], [DAY], sent);
+    expect(bin).toMatchObject({ outKg: 3812.46, balanceKg: 2764.04, pendingGrossKg: 0 });
+    expect(share!.netKg + bin!.balanceKg).toBeCloseTo(6576.5, 2);
+  });
+
+  it("draws a net send on the bin's net first, and only the rest as gross", () => {
+    expect(splitTakeOut(5000, 3000, 4000)).toEqual([{ basis: "net", kg: 3000 }, { basis: "gross", kg: 2000 }]);
+    expect(splitTakeOut(2000, 3000, 4000)).toEqual([{ basis: "net", kg: 2000 }]);
+    expect(splitTakeOut(500, 0, 1000)).toEqual([{ basis: "gross", kg: 500 }]);
+    // Nothing waiting as gross: all of it is net, and the limit check says if that's too much.
+    expect(splitTakeOut(500, 100, 0)).toEqual([{ basis: "net", kg: 500 }]);
+  });
+
+  it("lets a send use the bin's net and its gross waiting for day end, not more", () => {
+    const ok = { date: "2026-12-01", factoryBin: "ANA-10", kg: "3900" };
+    expect(takeOutError(ok, 1000, 2900)).toBeNull();
+    expect(takeOutError({ ...ok, kg: "3901" }, 1000, 2900)).toMatch(/^Production bin ANA-10 holds 3,900 kg \(1,000 kg net, 2,900 kg gross waiting/);
+    expect(takeOutsError("2026-12-01", [{ factoryBin: "ANA-10", kg: "3900" }], () => 1000, () => 2900)).toBeNull();
+  });
+
+  it("reads the same on the bin stock report", () => {
+    const lines = binStockLedger(dayEndGroups([A, B], []), sent, () => undefined);
+    expect(lines[0]).toMatchObject({ sentKg: 0, sentPendingGrossKg: 4000, closingKg: 0 });
+    expect(binStockNow(lines)[0]).toMatchObject({ stockKg: 0, pendingGrossKg: 2900 });
+    const saved = binStockLedger(dayEndGroups([A, B], [DAY]), sent, () => undefined);
+    expect(saved[0]).toMatchObject({ sentKg: 3812.46, sentPendingGrossKg: 0, closingKg: 2764.04 });
   });
 });

@@ -4,7 +4,7 @@
  * domain/dayEndWeights.ts on both sides; only the day-end records and take-outs are stored.
  */
 import type { BinStockLine, BinStockNow } from "../domain/binStockReport.js";
-import type { DayEndGroup, ProductionBinStock } from "../domain/dayEndWeights.js";
+import type { DayEndGroup, ProductionBinStock, TakeOutBasis } from "../domain/dayEndWeights.js";
 
 export interface DayEndRecord {
   batchCode: string;
@@ -32,6 +32,8 @@ export interface ProductionBinTakeOut {
   date: string;
   factoryBin: string;
   kg: string;
+  /** "gross" when sent before its day's net was known (8 Dec 2026). */
+  basis: TakeOutBasis;
   createdBy: string | null;
   createdAt: string;
 }

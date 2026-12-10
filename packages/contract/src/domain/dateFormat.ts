@@ -34,6 +34,11 @@ export function todayIso(now: Date = new Date()): string {
   return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
 }
 
+/** The time now as "HH:MM", by the same clock as todayIso. */
+export function clockTime(now: Date = new Date()): string {
+  return `${pad(now.getHours())}:${pad(now.getMinutes())}`;
+}
+
 /** A date or timestamp for display. "" for nothing, the text itself when it is not a date. */
 export function formatDate(value: string | null | undefined): string {
   const v = (value ?? "").trim();

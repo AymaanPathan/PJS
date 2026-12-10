@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { issueDifference, rcnIssueError, rcnIssueFigures, rcnIssueProblems, type RcnIssueValues } from "../src/domain/rcnIssue.js";
+import { issueDifference, rcnIssueError, rcnIssueFigures, rcnIssueProblems, rcnIssueWorkedOut, type RcnIssueValues } from "../src/domain/rcnIssue.js";
 
 // The client's transfer-to-production report, first row: BTM 1001 from BIN-013, dried in ANA-01.
 const btm1001: Partial<RcnIssueValues> = {
@@ -19,11 +19,21 @@ describe("the warehouse's issue of a load (transfer-to-production report)", () =
     expect(rcnIssueProblems(btm1001)).toEqual({});
   });
 
-  it("needs the two choices and what the net is made of; the rest is optional", () => {
+  // 7 Dec 2026, user: "all the fields are mandatory ... remark is optional".
+  it("needs every typed value but the remarks; the worked-out figures fill themselves", () => {
     const p = rcnIssueProblems({});
-    expect(Object.keys(p).sort()).toEqual(["avgBagKg", "bags", "binStatus", "grossKg", "rcnType"]);
+    expect(Object.keys(p).sort()).toEqual(["avgBagKg", "avgPalletKg", "bags", "bagsInStock", "binStatus", "dryBin", "grossKg", "pallets", "rcnType"]);
     expect(Object.values(p).every((x) => x && !x.soft)).toBe(true);
     expect(rcnIssueError({ ...btm1001, rcnType: "" })).toMatch(/Choose the rcn/);
+    // An undried load was never in a drying bin.
+    expect(rcnIssueProblems({ ...btm1001, rcnType: "Undried RCN", dryBin: "" })).toEqual({});
+  });
+
+  it("a figure typed over the worked-out one wins, and the net comes off the bags weight in force", () => {
+    expect(rcnIssueFigures({ ...btm1001, bagsKgTyped: "450" })).toEqual({ bagsKg: 450, palletKg: 1783, netKg: 47925 });
+    expect(rcnIssueFigures({ ...btm1001, palletKgTyped: "1800", netKgTyped: "47900" })).toEqual({ bagsKg: 444.36, palletKg: 1800, netKg: 47900 });
+    expect(rcnIssueWorkedOut({ ...btm1001, bagsKgTyped: "450" })).toEqual({ bagsKg: 444.36, palletKg: 1783, netKg: 47925 });
+    expect(rcnIssueProblems({ ...btm1001, netKgTyped: "abc" }).netKgTyped).toMatchObject({ soft: false });
   });
 
   it("refuses what can't be: a choice off the list, not a number, part of a bag, a negative", () => {

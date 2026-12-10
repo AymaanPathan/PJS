@@ -3,11 +3,11 @@
  * Machine Quality Reports", "11. Shell Waste Sample Report" and the document's worked examples.
  */
 import { describe, expect, it } from "vitest";
-import { boilerError, storeBalance, streamFromCategory, truckCategory, truckError, truckNetKg, truckStatus } from "../src/domain/byProducts.js";
+import { boilerError, streamFromCategory, truckCategory, truckDateError, truckError, truckNetKg, truckProblems, truckStatus } from "../src/domain/byProducts.js";
 import { siloStockLines, siloPool } from "../src/domain/calibration.js";
-import { coolingCheck, coolingError, coolingSilosNow, coolingStockLines, cookRunError, cookerLoad, lotCoolingSilos, hoursBetween, lotBags, lotCookFigures, lotSizes, lotStatus, nextCookingStep, nextLotCode, startLotError } from "../src/domain/cooking.js";
-import { ENTRY_DEFS, ENTRY_KINDS, durationHours, entryError, entryFigures, entryNotes, machineSampleFigures, normalizeEntryValues, shellSampleFigures } from "../src/domain/lotEntries.js";
-import { nextShellingStep, shellingDayError, shellingDayNotes, shellingFigures } from "../src/domain/shelling.js";
+import { coolingCheck, coolingError, coolingSilosNow, coolingStockLines, cookRunError, cookerLoad, lotCoolingSilos, hoursBetween, lotBags, lotBagsError, lotBagsOf, lotCookFigures, lotSizes, lotStatus, nextCookingStep, nextLotCode, startLotError } from "../src/domain/cooking.js";
+import { ENTRY_DEFS, ENTRY_KINDS, SHIFTS, durationHours, entryError, entryStarts, entryFieldProblems, entryFieldNotes, entryFollows, nextCooker, cookerClashes, isOpenEntry, lineRunFigures, entryFigures, entryNotes, machineSampleFigures, normalizeEntryValues, shellSampleFigures } from "../src/domain/lotEntries.js";
+import { SHELLING_FORM_FIELDS, nextShellingStep, shellDustWorkedOut, shellingDayError, shellingDayNotes, shellingFigures } from "../src/domain/shelling.js";
 
 
 describe("Cooking", () => {
@@ -23,6 +23,17 @@ describe("Cooking", () => {
     expect(Object.values(sizes).reduce((a, b) => a + b, 0)).toBe(151_367);
     expect(Math.round(lotBags(151_367))).toBe(1892);
     expect(lotBags(20_017)).toBeCloseTo(250.2125, 4);
+    // 7 Dec 2026: the Production Incharge types the No of Bags, as bags aren't always 80 kg; blank, the sheet's ÷ 80 stands.
+    expect(lotBagsOf(20_017, "")).toEqual({ bags: lotBags(20_017), typed: false });
+    expect(lotBagsOf(20_017, "260")).toEqual({ bags: 260, typed: true });
+    // Required when a person types it: a whole number of bags above 0. Only an uploaded row may leave it to the formula.
+    expect(lotBagsError("250")).toBeNull();
+    expect(lotBagsError("")).toMatch(/Enter the No of bags/);
+    expect(lotBagsError("", false)).toBeNull();
+    expect(lotBagsError("abc")).toMatch(/must be a number/);
+    expect(lotBagsError("250.5")).toMatch(/whole number/);
+    expect(lotBagsError("0")).toMatch(/more than 0/);
+    expect(lotBagsError("-3")).toMatch(/more than 0/);
   });
 
   it("can't cook more than the silos hold in total, or nothing at all", () => {
@@ -36,7 +47,7 @@ describe("Cooking", () => {
     const loads = [{ date: "2026-07-19", kg: 1500 }];
     const cooks = [{ date: "2026-07-20", kg: 900 }];
     const pool = siloPool(loads, cooks);
-    expect(pool).toEqual({ inKg: 1500, cookedKg: 900, stockKg: 600 });
+    expect(pool).toEqual({ inKg: 1500, cookedKg: 900, stockKg: 600, pendingGrossKg: 0 });
     const { cookDays } = lotCookFigures([{ date: "2026-07-20", sizes: { A: "900" }, adjustedKg: null }], []);
     const lines = siloStockLines(loads.map((l) => ({ ...l, batchCode: "R", factoryBin: "ANA-01" })), cookDays.map((d) => ({ ...d, batchCode: "R", lotCode: "ANG26G16", factoryBin: "ANA-01" })));
     expect(lines.map((d) => [d.date, d.openingKg, d.inKg, d.cookedKg, d.closingKg])).toEqual([["2026-07-19", 0, 1500, 0, 1500], ["2026-07-20", 1500, 0, 900, 600]]);
@@ -140,6 +151,86 @@ describe("starting a Lot, its kg from the cooker log (client, Dec 2026)", () => 
   });
 });
 
+describe("a new cooker load starts filled in (user, 8 Dec 2026)", () => {
+  const now = new Date(2026, 11, 8, 9, 5);
+
+  it("starts the first load at cooker 1, the time now and file 17's 3 bar", () => {
+    expect(entryStarts("cooker_log", now)).toEqual({ cookerNo: "1", start: "09:05", pressureBar: "3", kg: "800", tempC: "110" });
+  });
+
+  it("follows on from the last load: the next cooker no, its size and temperature, the time now", () => {
+    expect(entryStarts("cooker_log", now, { cookerNo: "7", size: "C", tempC: "112", start: "08:00" })).toEqual({ cookerNo: "8", size: "C", start: "09:05", pressureBar: "3", kg: "800", tempC: "112", siloName: "C1" });
+    // A size cooked hot in file 17 starts at its own usual temperature when the last load gave none.
+    expect(entryStarts("cooker_log", now, { cookerNo: "2", size: "E" }).tempC).toBe("112");
+    // A cooker no that isn't a number is kept as typed, not counted on.
+    expect(entryStarts("cooker_log", now, { cookerNo: "C-2" }).cookerNo).toBe("C-2");
+  });
+
+  it("runs 14 cookers side by side: a load saves without its Stop and goes into the next free cooker (client, 8 Dec 2026)", () => {
+    expect(nextCooker("3")).toBe("4");
+    expect(nextCooker("14")).toBe("1");
+    expect(nextCooker(undefined)).toBe("1");
+    expect(nextCooker("3", ["4", "5"])).toBe("6");
+    expect(nextCooker("C-2")).toBe("C-2");
+    expect(entryStarts("cooker_log", now, { cookerNo: "13" }, ["14", "1"]).cookerNo).toBe("2");
+    const load = { cookerNo: "4", size: "B", start: "09:00", tempC: "110", pressureBar: "3", binNo: "ANA-01", siloName: "B2", gateNo: "1", kg: "800" };
+    expect(entryError("cooker_log", { date: "2026-12-08", values: load })).toBeNull();
+    expect(isOpenEntry({ kind: "cooker_log", status: "approved", values: load })).toBe(true);
+    expect(isOpenEntry({ kind: "cooker_log", status: "approved", values: { ...load, stop: "09:30" } })).toBe(false);
+    expect(isOpenEntry({ kind: "cooker_log", status: "rejected", values: load })).toBe(false);
+    expect(entryFigures("cooker_log", load)[0]!.value).toBe("Still cooking");
+    // A busy cooker, or one the factory doesn't have, is warned about, never refused.
+    expect(entryNotes("cooker_log", load, { busy: ["4"] })).toEqual([expect.stringMatching(/Cooker 4 still has a load cooking/)]);
+    expect(entryNotes("cooker_log", { ...load, cookerNo: "15" }, {})).toEqual([expect.stringMatching(/14 cookers, 1 to 14/)]);
+  });
+
+  it("warns of a cooker already in use, across every Lot of the run, but never refuses: file 17 does it in 116 of 118 Lots (9 Dec 2026)", () => {
+    const at = (lotCode: string, cookerNo: string, start: string, stop = "", date = "2026-12-09") =>
+      ({ lotCode, date, values: { cookerNo, size: "Ap", start, stop, tempC: "110", pressureBar: "3", binNo: "ANA-10", siloName: "A+", gateNo: "1", kg: "800" } });
+    const others = [at("ANG26L02", "2", "20:01"), at("ANG26L01", "5", "19:00", "19:30"), at("ANG26L01", "6", "23:50", "00:20")];
+    // Still cooking in cooker 2 (another Lot): a load put in it now clashes.
+    expect(cookerClashes("2026-12-09", at("ANG26L03", "2", "20:10").values, others).map((o) => o.lotCode)).toEqual(["ANG26L02"]);
+    // Typed after the fact: Start–Stop overlapping a stopped load, past midnight included.
+    expect(cookerClashes("2026-12-09", at("X", "5", "19:20", "19:45").values, others)).toHaveLength(1);
+    expect(cookerClashes("2026-12-09", at("X", "5", "19:30", "20:00").values, others)).toHaveLength(0);
+    expect(cookerClashes("2026-12-10", at("X", "6", "00:10", "00:40").values, others)).toHaveLength(1);
+    expect(cookerClashes("2026-12-09", at("X", "3", "20:10").values, others)).toHaveLength(0);
+    const note = entryNotes("cooker_log", at("X", "2", "20:10").values, { date: "2026-12-09", loads: others });
+    expect(note).toEqual([expect.stringMatching(/^Cooker 2 already has a load in it then \(Lot ANG26L02, A\+ \(25 mm\), 20:01 – still cooking\)/)]);
+    expect(entryError("cooker_log", { date: "2026-12-09", values: at("X", "2", "20:10").values })).toBeNull();
+  });
+
+  it("starts a QC-4 check at the time now", () => {
+    expect(entryStarts("qc4", now)).toEqual({ time: "09:05" });
+  });
+
+  it("fills in the cooling silo from the size, and only warns when it is one the size never went into", () => {
+    // File 17: A++ went into A++ every time; B into B2, B1, B3, AB or C2.
+    expect(entryFollows("cooker_log", "size", "App", {})).toEqual({ siloName: "A++" });
+    expect(entryFollows("cooker_log", "size", "B", { size: "App", siloName: "A++" })).toEqual({ siloName: "B2" });
+    // A silo the person chose stays.
+    expect(entryFollows("cooker_log", "size", "B", { size: "App", siloName: "C3" })).toEqual({});
+    expect(entryFieldNotes("cooker_log", { size: "B", siloName: "AB" })).toEqual({});
+    expect(entryFieldNotes("cooker_log", { size: "App", siloName: "B1" }).siloName).toMatch(/Size A\+\+ usually goes into cooling silo A\+\+, not B1/);
+    // The warning is saved with the line's notes, and never stops it.
+    const load = { cookerNo: "1", size: "App", start: "09:00", stop: "09:30", tempC: "110", pressureBar: "3", binNo: "ANA-01", siloName: "B1", gateNo: "1", kg: "800" };
+    expect(entryNotes("cooker_log", load, {})).toEqual([expect.stringMatching(/not B1/)]);
+    expect(entryError("cooker_log", { date: "2026-12-08", values: load })).toBeNull();
+  });
+
+  it("only warns about settings outside file 17's: every value still saves", () => {
+    const load = { cookerNo: "1", size: "B", start: "09:00", stop: "09:30", tempC: "110", pressureBar: "3", binNo: "ANA-01", siloName: "B1", gateNo: "1", kg: "800" };
+    expect(entryNotes("cooker_log", load, {})).toEqual([]);
+    const odd = { ...load, cookerNo: "x", tempC: "125", pressureBar: "4", kg: "1500" };
+    expect(entryNotes("cooker_log", odd, {}).join(" ")).toMatch(/not a number.*125 °C.*4 bar.*1,500 kg/);
+    expect(entryError("cooker_log", { date: "2026-12-08", values: odd })).toBeNull();
+  });
+
+  it("is only the cooker log's: other records start empty", () => {
+    expect(entryStarts("qc6", now)).toEqual({});
+  });
+});
+
 describe("Shelling's day record", () => {
   it("reproduces the doc's 21/07 to the kg", () => {
     const f = shellingFigures({ inputKg: "151367", wholesKg: "36987.7", piecesKg: "1139.2", rejectionKg: "428.9", oilKg: "192.8", blackRejectionKg: "780.6", firstPassUncutKg: "9820.6", finalUncutKg: "500" });
@@ -149,6 +240,19 @@ describe("Shelling's day record", () => {
     expect(f.shellDustKg).toBeCloseTo(2_270.505, 3);
     expect(f.shellKg).toBeCloseTo(109_567.295, 3);
     expect(f.wholesPct.toFixed(1)).toBe("97.0");
+  });
+
+  it("takes a typed shell dust over the 1.5 %, as the client's weighed ANG26H02 (updated file 7) shows", () => {
+    const day = { inputKg: "136839", wholesKg: "35150.8", piecesKg: "47.3", rejectionKg: "859.2", blackRejectionKg: "989" };
+    const typed = shellingFigures({ ...day, shellDustKg: "1742" });
+    expect(typed.shellDustKg).toBe(1742);
+    expect(typed.shellKg).toBeCloseTo(98_050.7, 3); // the sheet's own Shell
+    // Blank, it is worked out: 1.5 % of the input.
+    expect(shellingFigures(day).shellDustKg).toBeCloseTo(2052.585, 3);
+    expect(shellDustWorkedOut("136839")).toBeCloseTo(2052.585, 3);
+    expect(shellingDayError({ date: "2026-08-01", ...day, shellDustKg: "abc" })).toMatch(/Shell dust must be a number/);
+    expect(shellingDayNotes({ ...day, shellDustKg: "1742" }, 200_000)).toEqual([]);
+    expect(shellingDayNotes({ ...day, shellDustKg: "10000" }, 200_000).join()).toMatch(/usually 0.5–4 %/);
   });
 
   it("reproduces the client's own row for ANG26E01 on every calculated column", () => {
@@ -175,6 +279,10 @@ describe("Shelling's day record", () => {
     expect(shellingDayError(over)).toBeNull();
     expect(shellingDayNotes(over, 110_708)[0]).toMatch(/Only 110,708 kg of this Lot is left/);
     expect(shellingDayNotes({ inputKg: "10", firstPassUncutKg: "1", finalUncutKg: "2" }, 10)[0]).toMatch(/Final uncut is more/);
+    // The form no longer asks for first-pass uncut (8 Dec 2026), so a day without one isn't flagged for it.
+    expect(SHELLING_FORM_FIELDS.map(([k]) => k)).not.toContain("firstPassUncutKg");
+    expect(shellingDayNotes({ inputKg: "10", finalUncutKg: "2" }, 10)).toEqual([]);
+    expect(SHIFTS).toEqual(["A", "B", "C"]);
   });
 
   it("walks the floor through its steps, then the checks", () => {
@@ -223,10 +331,24 @@ describe("the checks on the line", () => {
   it("line run: duration and uncut %, the sheet's line A++: 06:25–12:00, 700 of 8,010 kg", () => {
     expect(durationHours("06:25", "12:00")).toBeCloseTo(5.583, 3);
     expect(durationHours("22:00", "02:00")).toBe(4);
-    expect(entryFigures("line_run", { start: "06:25", end: "12:00", inputKg: "8010", uncutKg: "700" }).map((f) => f.value)).toEqual(["5.58 h", "8.7 %"]);
+    // Cutting Hrs and Gap Time (7 Dec 2026): file 23's first row, ANG26H12 line A++: 5.58 + 3.67 = 9.25 h; 16 − 9.25 = 6.75 h.
+    const a1 = { start: "06:25", end: "12:00", inputKg: "8010", uncutKg: "700", uncutStart: "12:00", uncutEnd: "15:40" };
+    expect(entryFigures("line_run", a1).map((f) => f.value)).toEqual(["5.58 h", "8.7 %", "3.67 h", "9.25 h", "6.75 h"]);
+    expect(lineRunFigures(a1)).toMatchObject({ cuttingH: 9.25, gapH: 6.75 });
+    // A breakdown is time off the line: 1:54 is 1.9 h (the sheet takes off only 0.08 h there).
+    expect(lineRunFigures({ ...a1, breakdown: "01:54" }).gapH).toBeCloseTo(4.85, 10);
+    // No uncut re-run: cutting is the run alone.
+    expect(lineRunFigures({ start: "06:25", end: "12:00" })).toMatchObject({ uncutDurationH: null, cuttingH: 5.583333333333333 });
+    expect(lineRunFigures({ start: "06:25" })).toMatchObject({ cuttingH: null, gapH: null });
   });
 
   it("every kind's form refuses what it must, in words a person can follow", () => {
+    // 7 Dec 2026: each problem by its own field, so the form shows it under its box (QC-4 with "asa" as moisture).
+    expect(entryFieldProblems("qc4", { date: "2026-07-21", values: { time: "13:00", moisture: "asa", tempC: "30" }, decision: "ok" })).toEqual({ moisture: "Moisture (%) must be a number, 0 or more." });
+    expect(entryFieldProblems("qc4", { date: "", values: { moisture: "25" } })).toEqual({
+      date: "A date is required.", time: "Enter time of the check.", moisture: "Moisture must be a number between 0 and 20.", tempC: "Enter temperature.", decision: "Choose OK or Wait.",
+    });
+    expect(entryError("qc4", { date: "2026-07-21", values: { time: "13:00", moisture: "9", tempC: "30" }, decision: "ok" })).toBeNull();
     expect(entryError("cooker_log", { date: "2026-07-20", values: { size: "A", cookerNo: "1", siloName: "B1", gateNo: "1", start: "06:00", stop: "aa", tempC: "90", pressureBar: "2", binNo: "ANA-01", kg: "800" } })).toMatch(/Stop must be a time/);
     const log = { size: "A", start: "06:00", stop: "07:00", tempC: "90", pressureBar: "2", cookerNo: "1", siloName: "B1", gateNo: "2", kg: "800", binNo: "ANA-01" };
     expect(entryError("cooker_log", { date: "2026-07-20", values: log }, ["A"])).toBeNull();
@@ -239,6 +361,15 @@ describe("the checks on the line", () => {
     // All 8,113 lines of file 17 name their production bin.
     expect(entryError("cooker_log", { date: "2026-07-20", values: { ...log, binNo: "" } }, ["A"])).toMatch(/production bin/i);
     expect(entryError("cooker_log", { date: "2026-07-20", values: { ...log, size: "B" } }, ["A"])).toBeNull();
+    // 7 Dec 2026: a cook takes 16–49 min on the sheet's 7,539 loads. The same Start and Stop is refused; outside the range
+    // only warned (and saved), past midnight included, as 385 real loads run past it.
+    expect(entryError("cooker_log", { date: "2026-07-20", values: { ...log, start: "18:20", stop: "18:20" } }, ["A"])).toMatch(/Stop can't be the same/);
+    expect(entryError("cooker_log", { date: "2026-07-20", values: { ...log, start: "18:20", stop: "20:20" } }, ["A"])).toBeNull();
+    expect(entryNotes("cooker_log", { start: "18:20", stop: "20:20" }, {})).toEqual([expect.stringMatching(/Running time 2 h: .*16–49 min/)]);
+    expect(entryFigures("cooker_log", { start: "18:20", stop: "20:20" })).toEqual([{ label: "Running time", value: "2 h", alert: true }]);
+    expect(entryNotes("cooker_log", { start: "23:50", stop: "00:20" }, {})).toEqual([]);
+    expect(entryFigures("cooker_log", { start: "23:50", stop: "00:20" })).toEqual([{ label: "Running time", value: "30 min", alert: false }]);
+    expect(entryNotes("cooker_log", { start: "18:20", stop: "08:20" }, {})).toEqual([expect.stringMatching(/14 h, past midnight/)]);
     expect(entryError("qc4", { date: "2026-07-21", values: { time: "10:00", moisture: "25", tempC: "30" }, decision: "ok" })).toMatch(/between 0 and 20/);
     expect(entryError("qc4", { date: "2026-07-21", values: { time: "10:00", moisture: "9", tempC: "30" }, decision: "no" })).toMatch(/Choose OK or Wait/);
     expect(entryError("line_run", { date: "2026-07-21", values: { line: "Z9", size: "A", inputKg: "1", start: "06:00", end: "07:00" } })).toMatch(/not one of the 14 lines/);
@@ -254,7 +385,8 @@ describe("the checks on the line", () => {
   it("every kind names its workbook sheet — the sorter's two on the client's one file 12 — and only a check with a decision asks for one", () => {
     expect(new Set(ENTRY_KINDS.map((k) => ENTRY_DEFS[k].sheet)).size).toBe(ENTRY_KINDS.length - 1);
     expect(ENTRY_DEFS.qc7_before.sheet).toBe(ENTRY_DEFS.qc7_after.sheet);
-    expect(ENTRY_KINDS.filter((k) => ENTRY_DEFS[k].decision)).toEqual(["qc4", "qc7_after"]);
+    // QC-8 too (8 Dec 2026): the Flow Chart sends its "No" back into the Borma.
+    expect(ENTRY_KINDS.filter((k) => ENTRY_DEFS[k].decision)).toEqual(["qc4", "qc7_after", "qc8"]);
   });
 });
 
@@ -264,11 +396,6 @@ describe("by-products", () => {
     expect([streamFromCategory("Factory Waste"), streamFromCategory("Shell"), streamFromCategory("")]).toEqual([null, null, null]);
     // A category typed before that names another waste (or none) reads back as the truck's own stream word.
     expect([truckCategory("dust_voids", "Processing"), truckCategory("dust_voids", ""), truckCategory("waste_water", "Cooking Waste Water")]).toEqual(["Calibration Dust", "Calibration Dust", "Cooking Waste Water"]);
-  });
-
-  it("store = produced − dispatched − burned", () => {
-    expect(storeBalance("shell", 109_567.3, 26_720, 7000)).toMatchObject({ stockKg: 75_847.3 });
-    expect(storeBalance("shell_dust", 2270.5, 0)).toMatchObject({ stockKg: 2270.5, burnedKg: 0 });
   });
 
   it("the doc's truck: tare 20,850 → gross 47,570 = net 26,720 kg", () => {
@@ -281,28 +408,46 @@ describe("by-products", () => {
     expect(truckStatus({ documentsChecked: true })).toBe("documents_checked");
     expect(truckStatus({ documentsChecked: true, tareKg: "1" })).toBe("tare_weighed");
     expect(truckStatus({ documentsChecked: true, tareKg: "1", grossKg: "2" })).toBe("weighed");
-    expect(truckStatus({ documentsChecked: true, tareKg: "1", grossKg: "2", gatePassNo: "GP1" })).toBe("closed");
+    // Both weights and the vendor close it: a whole row of file 14 (no gate pass in any client file, 9 Dec 2026).
+    expect(truckStatus({ documentsChecked: true, tareKg: "1", grossKg: "2", buyer: "GI2E" })).toBe("closed");
+    expect(truckStatus({ documentsChecked: true, tareKg: "1", buyer: "GI2E" })).toBe("tare_weighed");
   });
 
-  it("weighing opens only after the documents, and a gate pass only closes a truck the store can fill", () => {
+  it("checks a dispatch truck's fields as typed: red can't be right, amber only warns (ranges from file 14)", () => {
+    const today = "2026-12-09";
+    const p = (v: object) => truckProblems({ stream: "dust_voids", date: today, ...v }, today);
+    expect(truckDateError("2026-12-10", today)).toMatch(/future/);
+    expect(truckDateError(today, today)).toBeNull();
+    expect(p({ date: "2026-12-10" }).date).toEqual({ message: "The date can't be in the future.", soft: false });
+    // The tracker's own rows are fine: truck 2085KA01, slip 836, 10,920 → 17,610 kg, 80,000 CFA.
+    expect(p({ truckNo: "2085KA01", slipNo: "836", tareKg: "10920", grossKg: "17610", price: "80000" })).toEqual({});
+    expect(p({ truckNo: "ABC" }).truckNo?.soft).toBe(true);
+    expect(p({ slipNo: "12a" }).slipNo).toMatchObject({ soft: true, message: expect.stringMatching(/number only/) });
+    expect(p({ tareKg: "abc" }).tareKg).toMatchObject({ soft: false, message: expect.stringMatching(/Empty weight must be a number/) });
+    expect(p({ tareKg: "8000", grossKg: "8000" }).grossKg).toMatchObject({ soft: false, message: expect.stringMatching(/loaded truck must weigh more/) });
+    expect(p({ tareKg: "8000", grossKg: "30000" }).grossKg?.soft).toBe(true);
+    expect(p({ price: "500000" }).price?.soft).toBe(true);
+    // Black rejection has no weighbridge register: no usual range, only what can't be right.
+    expect(truckProblems({ stream: "black_rejection", tareKg: "1000", grossKg: "90000" }, today)).toEqual({});
+  });
+
+  it("weighing opens only after the documents; no store holds a truck back (9 Dec 2026: only the trucks are tracked)", () => {
     const truck = { stream: "shell", date: "2026-07-20", truckNo: "2040KB01" };
-    const err = (v: object, stock = 30_000) => truckError({ ...truck, ...v }, stock);
+    const err = (v: object) => truckError({ ...truck, ...v });
     expect(err({})).toBeNull();
-    expect(err({ tareKg: "20850" })).toMatch(/documents before weighing/);
-    expect(err({ documentsChecked: true, grossKg: "47570" })).toMatch(/empty \(tare\) first/);
-    expect(err({ documentsChecked: true, tareKg: "47570", grossKg: "20850" })).toMatch(/Gross must be more than tare/);
-    expect(err({ documentsChecked: true, tareKg: "20850", gatePassNo: "GP1" })).toMatch(/empty and loaded before closing/);
-    expect(err({ documentsChecked: true, tareKg: "20850", grossKg: "47570", gatePassNo: "GP1" })).toMatch(/buyer or vendor/);
-    expect(err({ documentsChecked: true, tareKg: "20850", grossKg: "47570", gatePassNo: "GP1", buyer: "Revata" }, 26_000)).toMatch(/shell store holds 26,000 kg; a truck of 26,720 kg/);
-    expect(err({ documentsChecked: true, tareKg: "20850", grossKg: "47570", gatePassNo: "GP1", buyer: "Revata" })).toBeNull();
-    // Open trucks may weigh more than the store holds today: only leaving takes it out.
-    expect(err({ documentsChecked: true, tareKg: "20850", grossKg: "47570" }, 0)).toBeNull();
+    expect(err({ tareKg: "20850" })).toMatch(/documents are checked" before weighing/);
+    // Either weight may come first: the form asks for the loaded weight first (9 Dec 2026).
+    expect(err({ documentsChecked: true, grossKg: "47570" })).toBeNull();
+    expect(truckStatus({ documentsChecked: true, grossKg: "47570" })).toBe("gross_weighed");
+    expect(err({ documentsChecked: true, tareKg: "47570", grossKg: "20850" })).toMatch(/loaded truck must weigh more than the empty/);
+    expect(err({ documentsChecked: true, tareKg: "20850", grossKg: "47570", buyer: "Revata" })).toBeNull();
+    expect(err({ stream: "waste_water", documentsChecked: true, tareKg: "6350", grossKg: "12050", buyer: "BECO" })).toBeNull();
   });
 
-  it("the boiler burns only what the shell silo holds", () => {
-    expect(boilerError({ date: "2026-05-20", shellKg: "7000" }, 7000)).toBeNull();
-    expect(boilerError({ date: "2026-05-20", shellKg: "7001" }, 7000)).toMatch(/holds 7,000 kg/);
-    expect(boilerError({ date: "2026-05-20", shellKg: "1", runningHours: "25" }, 7000)).toMatch(/between 0 and 24/);
+  it("a boiler reading needs its kg; no shell silo stock holds it back", () => {
+    expect(boilerError({ date: "2026-05-20", shellKg: "7000" })).toBeNull();
+    expect(boilerError({ date: "2026-05-20", shellKg: "" })).toMatch(/Enter the shell consumed/);
+    expect(boilerError({ date: "2026-05-20", shellKg: "1", runningHours: "25" })).toMatch(/between 0 and 24/);
   });
 });
 

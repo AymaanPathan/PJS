@@ -1,6 +1,5 @@
 /** Phase 5 against the client's "12. Shelled Kernels Quality Report" and the document's worked example. */
 import { describe, expect, it } from "vitest";
-import { storeBalance } from "../src/domain/byProducts.js";
 import { isColourSorted, nextColourSortStep, sortChecks, sorterComparison, sorterFigures, sorterStreamKg } from "../src/domain/colourSort.js";
 import { canColourSort, canShell, lotStatus } from "../src/domain/cooking.js";
 import { ENTRY_DEFS, entryError, entryNotes } from "../src/domain/lotEntries.js";
@@ -89,8 +88,3 @@ describe("before and after, compared", () => {
   });
 });
 
-describe("black rejection", () => {
-  it("is a store of its own: produced by shelling, gone by sale", () => {
-    expect(storeBalance("black_rejection", 780.6, 500)).toMatchObject({ stockKg: 280.6 });
-  });
-});

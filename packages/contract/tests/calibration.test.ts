@@ -91,7 +91,7 @@ describe("silo stock, as one total", () => {
   it("is calibrated in − cooked; cooking counts only as its total", () => {
     // BTM 1001's two receipts, 48,699.15 kg each into the silos (4. Calibration Process report).
     const pool = siloPool([{ kg: 48_699.15 }, { kg: 48_699.15 }], [{ kg: 20_000 }, { kg: 5000.3 }]);
-    expect(pool).toEqual({ inKg: 97_398.3, cookedKg: 25_000.3, stockKg: 72_398 });
+    expect(pool).toEqual({ inKg: 97_398.3, cookedKg: 25_000.3, stockKg: 72_398, pendingGrossKg: 0 });
   });
 
   it("won't let a Lot cook more than the silos hold in total, whatever sizes it names", () => {

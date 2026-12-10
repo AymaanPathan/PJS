@@ -2,9 +2,11 @@ import type { SiloSize, SizeValues } from "../domain/calibration.js";
 import type { CoolingCheckState, CoolingSiloNow, CoolingStockLine, LotCoolingSilo, LotStatus } from "../domain/cooking.js";
 import type { EntryKind } from "../domain/lotEntries.js";
 import type { ShellingFigures, ShellingKgField } from "../domain/shelling.js";
-import type { StoreBalance, Stream, TruckStatus } from "../domain/byProducts.js";
+import type { Stream, TruckStatus } from "../domain/byProducts.js";
 import type { MoistureCheckStatus } from "../domain/rcnReceipt.js";
 import type { SortCheckState, SorterStream } from "../domain/colourSort.js";
+import type { BormaProcess } from "../domain/borma.js";
+import type { PeelingDayView } from "../domain/peeling.js";
 
 /**
  * One cooking row of a Lot: the Lot's start in the app (date, adjusted quantity), or a row of an uploaded cooking report,
@@ -74,7 +76,10 @@ export interface LotView {
   adjustedKg: number;
   /** Where an uploaded cooking report and the cooker log disagree. */
   cookNotes: string[];
+  /** The sheet's "No of Bags": as typed, else total ÷ 80 (domain/cooking.ts lotBagsOf). */
   bags: number;
+  /** Whether `bags` was typed. */
+  bagsTyped: boolean;
   /** An old upload's one cooling silo for the whole Lot. Since Dec 2026 each cooker load names its own: `coolingSilos`. */
   coolingSilo: string | null;
   /** The cooling silos its cooker loads went into, with their kg (domain/cooking.ts lotCoolingSilos). */
@@ -91,6 +96,10 @@ export interface LotView {
   sorterKg: Record<SorterStream, number>;
   sorterStreams: SorterStream[];
   sortChecks: Record<string, SortCheckState>;
+  /** Phase 6: the Lot's "8. Borma Process Report", from its trolley lines (domain/borma.ts bormaProcess). */
+  borma: BormaProcess;
+  /** QC-8, the newest approved sample after the Borma: "wait" here means back to the Borma. */
+  bormaCheck: CoolingCheckState;
 }
 
 export interface TruckView {
@@ -107,7 +116,6 @@ export interface TruckView {
   buyer: string;
   category: string;
   price: string;
-  gatePassNo: string;
   status: TruckStatus;
   createdBy: string | null;
   createdAt: string;
@@ -121,14 +129,17 @@ export interface BoilerReadingView {
   createdBy: string | null;
 }
 
-/** Phases 3–4 for one batch: its Lots, plus the factory's by-product stores, trucks and boiler (they are shared). */
-export interface BatchLots {
-  lots: LotView[];
-  stores: StoreBalance[];
+/** The factory's by-product trucks and boiler: one set for the whole factory, not a run's. No stores are kept (9 Dec 2026). */
+export interface ByProductsView {
   /** Newest first. */
   trucks: TruckView[];
   /** Newest first. */
   boiler: BoilerReadingView[];
+}
+
+/** Phases 3–4 for one batch: its Lots, plus the factory's by-product trucks and boiler (they are shared). */
+export interface BatchLots extends ByProductsView {
+  lots: LotView[];
   /** Every Lot number at the factory, for suggesting the next one. */
   allLotCodes: string[];
   /** This run's production bins: where its loads' pallets went. A Lot is cooked from one of them. */
@@ -137,6 +148,8 @@ export interface BatchLots {
   suggestedBin: string | null;
   /** This run's "Cooling Silos Stock Report", oldest line first. */
   coolingLines: CoolingStockLine[];
+  /** Phase 7: the run's manual peeling days, oldest first. */
+  peelingDays: PeelingDayView[];
 }
 
 /** The cooling silos for the whole factory: the report on one running total, and what each silo holds now. */
@@ -153,6 +166,13 @@ export interface CookRunInput {
   sizes?: SizeValues;
   adjustedKg?: string;
   factoryBin?: string;
+  /** The cooking report's "No of Bags": kept from an upload; not asked for when a person starts a Lot (8 Dec 2026). */
+  bags?: string;
+}
+
+/** The Lot's own typed values, corrected at any time. No of Bags is required: it can be changed, never cleared. */
+export interface LotPatch {
+  bags?: string;
 }
 
 /** A Lot's start, corrected: until it goes to its cooling silo. */
@@ -190,7 +210,6 @@ export interface TruckInput {
   buyer?: string;
   category?: string;
   price?: string;
-  gatePassNo?: string;
 }
 
 export interface BoilerInput {

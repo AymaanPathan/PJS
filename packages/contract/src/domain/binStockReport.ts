@@ -9,9 +9,10 @@
  * - Dust and voids come off in the bin at day end. The client confirmed only the net goes to calibration; the Excel has no
  *   column for them, so its closing reads higher by exactly that. They are shown in their own column, never hidden.
  * - A day whose day-end weights aren't saved shows its gross with the net pending, and doesn't move the stock yet (the same
- *   rule as the run page: domain/dayEndWeights.ts).
+ *   rule as the run page: domain/dayEndWeights.ts). Gross sent to the silos before then is shown as such, and counts as
+ *   sent at its day's net once that is known (takeOutShares).
  */
-import type { DayEndFacts, DayEndGroup, TakeOutFacts } from "./dayEndWeights.js";
+import { takeOutShares, type DayEndFacts, type DayEndGroup, type TakeOutFacts } from "./dayEndWeights.js";
 
 /** One load as the report names it. */
 export interface StockLoadRef {
@@ -37,8 +38,10 @@ export interface BinStockLine {
   netKg: number | null;
   /** Dust and voids taken out at day end; null until saved. */
   dustVoidsKg: number | null;
-  /** Sent to calibration, into the size silos (the Excel's "Net Weight RCN Bags" issued). */
+  /** Sent to calibration, into the size silos (the Excel's "Net Weight RCN Bags" issued), as net. */
   sentKg: number;
+  /** Sent as gross whose day-end weights aren't saved yet: counted in `sentKg` at its net once they are. */
+  sentPendingGrossKg: number;
   closingKg: number;
   /** Pallets came in, but the day-end weights aren't saved: the gross is here, the net isn't counted yet. */
   pending: boolean;
@@ -50,13 +53,12 @@ export interface BinStockLine {
 export interface BinStockNow {
   factoryBin: string;
   stockKg: number;
-  /** Gross of days still waiting for their day-end weights: in the bin, not yet counted. */
+  /** Gross of days still waiting for their day-end weights, less what of it was sent to the silos: in the bin, not yet counted. */
   pendingGrossKg: number;
   lastDate: string;
 }
 
 const kg2 = (n: number) => Math.round(n * 100) / 100;
-const num = (v: string) => { const n = Number(v.trim()); return v.trim() !== "" && Number.isFinite(n) ? n : 0; };
 const norm = (b: string) => b.trim().toUpperCase();
 
 /**
@@ -69,7 +71,7 @@ export function binStockLedger<R extends DayEndFacts>(groups: DayEndGroup<R>[], 
     const key = `${date}|${norm(bin)}`;
     let l = lines.get(key);
     if (!l) {
-      l = { date, factoryBin: norm(bin), openingKg: 0, loads: [], grossKg: null, bagsPalletKg: null, netKg: null, dustVoidsKg: null, sentKg: 0, closingKg: 0, pending: false, pendingGrossKg: 0 };
+      l = { date, factoryBin: norm(bin), openingKg: 0, loads: [], grossKg: null, bagsPalletKg: null, netKg: null, dustVoidsKg: null, sentKg: 0, sentPendingGrossKg: 0, closingKg: 0, pending: false, pendingGrossKg: 0 };
       lines.set(key, l);
     }
     return l;
@@ -84,7 +86,11 @@ export function binStockLedger<R extends DayEndFacts>(groups: DayEndGroup<R>[], 
     l.netKg = add(l.netKg, g.totals.netKg);
     l.dustVoidsKg = add(l.dustVoidsKg, g.totals.dustKg + g.totals.voidsKg);
   }
-  for (const t of takeOuts) { const l = line(t.date, t.factoryBin); l.sentKg = kg2(l.sentKg + num(t.kg)); }
+  takeOutShares(groups, takeOuts).forEach((share, i) => {
+    const l = line(takeOuts[i]!.date, takeOuts[i]!.factoryBin);
+    l.sentKg = kg2(l.sentKg + share.netKg);
+    l.sentPendingGrossKg = kg2(l.sentPendingGrossKg + share.pendingGrossKg);
+  });
 
   const sorted = [...lines.values()].sort((a, b) => (a.date === b.date ? a.factoryBin.localeCompare(b.factoryBin) : a.date.localeCompare(b.date)));
   const stock = new Map<string, number>();
@@ -103,7 +109,7 @@ export function binStockLedger<R extends DayEndFacts>(groups: DayEndGroup<R>[], 
 export function binStockTotals(lines: readonly BinStockLine[]): BinStockLine[] {
   const days = new Map<string, BinStockLine>();
   for (const l of lines) {
-    const d = days.get(l.date) ?? { date: l.date, factoryBin: "", openingKg: 0, loads: [], grossKg: null, bagsPalletKg: null, netKg: null, dustVoidsKg: null, sentKg: 0, closingKg: 0, pending: false, pendingGrossKg: 0 };
+    const d = days.get(l.date) ?? { date: l.date, factoryBin: "", openingKg: 0, loads: [], grossKg: null, bagsPalletKg: null, netKg: null, dustVoidsKg: null, sentKg: 0, sentPendingGrossKg: 0, closingKg: 0, pending: false, pendingGrossKg: 0 };
     const sum = (a: number | null, b: number | null) => (a === null && b === null ? null : kg2((a ?? 0) + (b ?? 0)));
     d.factoryBin = d.factoryBin ? (d.factoryBin.split(", ").includes(l.factoryBin) ? d.factoryBin : `${d.factoryBin}, ${l.factoryBin}`) : l.factoryBin;
     d.loads = [...d.loads, ...l.loads];
@@ -112,6 +118,7 @@ export function binStockTotals(lines: readonly BinStockLine[]): BinStockLine[] {
     d.netKg = sum(d.netKg, l.netKg);
     d.dustVoidsKg = sum(d.dustVoidsKg, l.dustVoidsKg);
     d.sentKg = kg2(d.sentKg + l.sentKg);
+    d.sentPendingGrossKg = kg2(d.sentPendingGrossKg + l.sentPendingGrossKg);
     d.pending = d.pending || l.pending;
     d.pendingGrossKg = kg2(d.pendingGrossKg + l.pendingGrossKg);
     days.set(l.date, d);
@@ -133,7 +140,8 @@ export function binStockNow(lines: readonly BinStockLine[]): BinStockNow[] {
     const b = bins.get(l.factoryBin) ?? { factoryBin: l.factoryBin, stockKg: 0, pendingGrossKg: 0, lastDate: l.date };
     b.stockKg = l.closingKg;
     b.lastDate = l.date;
-    b.pendingGrossKg = kg2(b.pendingGrossKg + l.pendingGrossKg);
+    // What waits for its day-end weights and is still in the bin: gross sent to the silos has left it.
+    b.pendingGrossKg = kg2(b.pendingGrossKg + l.pendingGrossKg - l.sentPendingGrossKg);
     bins.set(l.factoryBin, b);
   }
   return [...bins.values()].sort((a, b) => a.factoryBin.localeCompare(b.factoryBin));

@@ -16,9 +16,32 @@ const num = (v: string | undefined | null): number | null => {
 const kg2 = (n: number) => Math.round(n * 100) / 100;
 const fmt = (n: number) => n.toLocaleString("en-US", { maximumFractionDigits: 2 });
 
-/** The sheet's "No of Bags" = total ÷ 80 on all 107 cooked Lots. */
+/** The sheet's "No of Bags" = total ÷ 80 on all 107 cooked Lots: the figure the app offers while none is typed. */
 export const KG_PER_BAG = 80;
 export const lotBags = (totalKg: number): number => totalKg / KG_PER_BAG;
+
+/**
+ * The Lot's No of Bags: typed by the Production Incharge, as the bags' weight isn't always 80 kg (7 Dec 2026, user: "add a
+ * manual field so the client itself will add"). Left blank, it is the sheet's own total ÷ 80.
+ */
+export function lotBagsOf(totalKg: number, typed: string | null | undefined): { bags: number; typed: boolean } {
+  const n = num(typed);
+  return n === null || Number.isNaN(n) ? { bags: lotBags(totalKg), typed: false } : { bags: n, typed: true };
+}
+
+/**
+ * What can't be a No of Bags. Required when a person starts or corrects a Lot (7 Dec 2026, user: "it's mandatory"): the
+ * bags are counted, so a whole number above 0. Only an uploaded cooking report row may leave it blank (`required` false):
+ * there it is the sheet's own formula, total ÷ 80.
+ */
+export function lotBagsError(v: string | undefined, required = true): string | null {
+  const n = num(v);
+  if (n === null) return required ? "Enter the No of bags." : null;
+  if (Number.isNaN(n)) return `No of bags must be a number, not "${(v ?? "").trim()}".`;
+  if (!Number.isInteger(n)) return "No of bags must be a whole number of bags.";
+  if (n <= 0) return "No of bags must be more than 0.";
+  return null;
+}
 
 /**
  * "ANG · 26 year · G = July · 16th lot of the month": what the client writes on every sheet (E = May … I = September
@@ -102,6 +125,39 @@ const sizeOf = (v: string): SiloSize | null => (isSiloSize(v) ? v : siloFromWord
  * lies in 7 to 14 of them. The Daily production report calls them the "Shelling Silos", as shelling takes from them.
  */
 export const COOLING_SILOS = ["A++", "A+", "A1", "A2", "AB", "B1", "B2", "B3", "BC", "C1", "C2", "C3", "D", "DE"];
+
+/**
+ * The cooling silos each size went into in the cooker log (file 17, Online sheet: all 8,113 lines, counted 8 Dec 2026):
+ * A++ 408 of 408 into A++; B into B2 645, B1 535, B3 414, AB 220, C2 11; and so on. The first is what the form fills in
+ * when a size is chosen: the silo of the size's own name, or of its letter (A → A1, B → B2, C → C1). Any other silo
+ * is only warned about (8 Dec 2026, user: "user can change it if mismatch, just a warning").
+ */
+export const COOLING_SILOS_BY_SIZE: Record<SiloSize, readonly string[]> = {
+  App: ["A++"],
+  Ap: ["A+", "A++"],
+  A: ["A1", "A+", "A2"],
+  AB: ["AB", "A2", "A1", "B1"],
+  B: ["B2", "B1", "B3", "AB", "C2"],
+  BC: ["BC", "C3", "C2", "B3", "C1"],
+  C: ["C1", "C2", "D", "C3"],
+  D: ["D", "DE"],
+  E: ["DE"],
+};
+
+/** The cooling silo a load of this size goes into, filled in on the cooker log; "" for no size. */
+export const usualCoolingSilo = (size: string | undefined): string => {
+  const s = sizeOf((size ?? "").trim());
+  return s ? COOLING_SILOS_BY_SIZE[s][0]! : "";
+};
+
+/** A warning when the cooling silo is one this size never went into in the cooker log; null when it did, or one is blank. */
+export function coolingSiloNote(size: string | undefined, silo: string | undefined): string | null {
+  const s = sizeOf((size ?? "").trim());
+  const name = (silo ?? "").trim().toUpperCase();
+  if (!s || !name || COOLING_SILOS_BY_SIZE[s].includes(name)) return null;
+  const usual = COOLING_SILOS_BY_SIZE[s];
+  return `Size ${SILO_SIZES.find((x) => x.key === s)!.code} usually goes into ${usual.length === 1 ? `cooling silo ${usual[0]}` : `cooling silo ${usual.slice(0, -1).join(", ")} or ${usual.at(-1)}`}, not ${name}. Check the silo.`;
+}
 
 /** One cooker load as the cooker log (file 17) has it: its size, its kg and the cooling silo it went into. */
 export interface CookerLoad {
@@ -308,7 +364,7 @@ export function coolingCheck(qc4: CheckLike[]): CoolingCheckState {
 }
 
 /** The doc's Lot statuses as far as Colour sort, plus its step 5 "Ready for shelling". Worked out from the records, never typed. */
-export type LotStatus = "cooking" | "cooling" | "ready" | "shelled" | "colour_sorted";
+export type LotStatus = "cooking" | "cooling" | "ready" | "shelled" | "colour_sorted" | "dried";
 
 export const LOT_STATUS_LABELS: Record<LotStatus, string> = {
   cooking: "Cooking",
@@ -316,19 +372,24 @@ export const LOT_STATUS_LABELS: Record<LotStatus, string> = {
   ready: "Ready for shelling",
   shelled: "Shelled",
   colour_sorted: "Colour sorted",
+  dried: "Dried in Borma",
 };
 
-export function lotStatus(v: { inCooling: boolean; cooling: CoolingCheckState; shellingDays: number; colourSorted?: boolean }): LotStatus {
-  if (v.shellingDays > 0) return v.colourSorted ? "colour_sorted" : "shelled";
+/**
+ * `dried`: every Borma trolley of the Lot weighed after the oven and its newest QC-8 OK (8 Dec 2026). Like every status
+ * here, worked out from the records.
+ */
+export function lotStatus(v: { inCooling: boolean; cooling: CoolingCheckState; shellingDays: number; colourSorted?: boolean; dried?: boolean }): LotStatus {
+  if (v.shellingDays > 0) return v.dried ? "dried" : v.colourSorted ? "colour_sorted" : "shelled";
   if (!v.inCooling) return "cooking";
   return v.cooling === "ok" ? "ready" : "cooling";
 }
 
 /** Past QC-4, so anything of Phase 4 may be recorded on it. */
-export const canShell = (status: LotStatus): boolean => status === "ready" || status === "shelled" || status === "colour_sorted";
+export const canShell = (status: LotStatus): boolean => status === "ready" || status === "shelled" || status === "colour_sorted" || status === "dried";
 
 /** Shelled, so the sorter has its kernels: Phase 5 may be recorded on it. */
-export const canColourSort = (status: LotStatus): boolean => status === "shelled" || status === "colour_sorted";
+export const canColourSort = (status: LotStatus): boolean => status === "shelled" || status === "colour_sorted" || status === "dried";
 
 export type CookingStep = "cook" | "cooker_log" | "cooling" | "qc4" | "none";
 

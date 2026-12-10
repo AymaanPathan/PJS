@@ -582,7 +582,7 @@ export const productionStages: ProductionStage[] = [
     title: "Shell Dust",
     phase: "Phase 4 · Shelling",
     kind: "byproduct",
-    note: "Fine shell grit. Needs a non-returnable gate pass to leave the site.",
+    note: "Fine shell grit. Taken away by truck (Waste Management Dispatch Tracker, Category Shell Dust).",
     fields: [],
   },
   {

@@ -18,7 +18,8 @@ describe("the quality sections", () => {
 
   it("gives a Unit warehouse its own checks and the factory's to the Central one", () => {
     expect(sectionsAt("UNIT")).toEqual(["reception", "drying", "transfer_lot"]);
-    expect(sectionsAt("CENTRAL")).toEqual(["reception", "unit_reception", "drying", "production_issue", "production_intake", "production"]);
+    // No QFS check at issue (8 Dec 2026): the load's one check is at intake.
+    expect(sectionsAt("CENTRAL")).toEqual(["reception", "unit_reception", "drying", "production_intake", "production"]);
     expect(sectionsAt(null)).toEqual([]);
   });
 

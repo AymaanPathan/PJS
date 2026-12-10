@@ -6,7 +6,8 @@
  *
  * What the sheet itself shows, measured on its 124 rows:
  * - Bag Wt = No of Bag issued × Avg Bag Wt (119 rows) and Pallet Weight = No of Pallet × Avg Pallet Wt (119 rows), so both
- *   are worked out here, never typed.
+ *   are worked out here. The few rows that disagree are why each worked-out figure may be typed over (7 Dec 2026, user:
+ *   "even after calculated user can change the value if needed"): a typed figure wins, cleared it is worked out again.
  * - Net Wt (Without Jute Bag) = Gross (with jute bag) − Bag Wt on 123 of 124 rows: the pallets are written down but never
  *   taken off. The net here does the same.
  * - Its quality columns (KOR-Issued to Shell) are not typed here: they are the load's quality check at issue, asked for by the
@@ -37,24 +38,38 @@ export interface RcnIssueValues {
   pallets: string;
   avgPalletKg: string;
   grossKg: string;
+  /** Typed over the worked-out Bag Wt, Pallet Weight and Net; blank = worked out (rcnIssueFigures). */
+  bagsKgTyped: string;
+  palletKgTyped: string;
+  netKgTyped: string;
   remarks: string;
 }
 
 export type RcnIssueField = keyof RcnIssueValues;
 
 export const RCN_ISSUE_FIELDS: readonly RcnIssueField[] = [
-  "rcnType", "binStatus", "dryBin", "bagsInStock", "bags", "avgBagKg", "pallets", "avgPalletKg", "grossKg", "remarks",
+  "rcnType", "binStatus", "dryBin", "bagsInStock", "bags", "avgBagKg", "pallets", "avgPalletKg", "grossKg",
+  "bagsKgTyped", "palletKgTyped", "netKgTyped", "remarks",
 ];
 
 /** Each field as the sheet's column names it, for messages and labels. */
 export const RCN_ISSUE_LABELS: Record<RcnIssueField, string> = {
   rcnType: "RCN", binStatus: "Bin status", dryBin: "Dry bin", bagsInStock: "Bags in stock after drying",
   bags: "Bags issued", avgBagKg: "Average empty bag weight", pallets: "Pallets", avgPalletKg: "Average pallet weight",
-  grossKg: "Gross weight with jute bags", remarks: "Remarks",
+  grossKg: "Gross weight with jute bags", bagsKgTyped: "Bags weight", palletKgTyped: "Pallet weight",
+  netKgTyped: "Net issued (without jute bags)", remarks: "Remarks",
 };
 
-/** Required: what the net needs (gross, bags, their weight) and the two choices. The rest is optional, as blanks in the sheet show. */
-const REQUIRED: readonly RcnIssueField[] = ["rcnType", "binStatus", "bags", "avgBagKg", "grossKg"];
+/**
+ * Every typed value is required (7 Dec 2026, user: "all the fields are mandatory ... remark is optional"), so the issue is
+ * whole before QFS is asked for its check. The worked-out figures aren't: blank, they are worked out. The dry bin is asked
+ * only of dried RCN: an undried load never was in a drying bin.
+ */
+export function rcnIssueRequired(f: RcnIssueField, v: Partial<RcnIssueValues>): boolean {
+  if (f === "remarks" || f === "bagsKgTyped" || f === "palletKgTyped" || f === "netKgTyped") return false;
+  if (f === "dryBin") return (v.rcnType ?? "").trim() !== "Undried RCN";
+  return true;
+}
 
 /** Hard limits only for what can't be; the usual range of each is the sheet's own (data/fieldRanges.ts issue*). */
 const NUMBER_RULES: Partial<Record<RcnIssueField, NumberRule>> = {
@@ -64,6 +79,9 @@ const NUMBER_RULES: Partial<Record<RcnIssueField, NumberRule>> = {
   pallets: { integer: true, min: 0, unit: "pallets", usual: U.issuePallets },
   avgPalletKg: { positive: true, unit: "kg", usual: U.issueAvgPalletKg },
   grossKg: { positive: true, unit: "kg", usual: U.issueGrossKg },
+  bagsKgTyped: { min: 0, unit: "kg" },
+  palletKgTyped: { min: 0, unit: "kg" },
+  netKgTyped: { positive: true, unit: "kg" },
 };
 
 /** Free text kept short enough to read in a table cell; a bin code is short. */
@@ -80,21 +98,32 @@ const numOf = (raw: string | undefined): number | null => {
 };
 const round2 = (n: number) => Math.round(n * 1000) / 1000;
 
-/** The sheet's worked-out columns: Bag Wt, Pallet Weight, Net Wt. Each is null until every value it needs is there. */
+/** The sheet's worked-out columns: Bag Wt, Pallet Weight, Net Wt. Each is the typed figure, else null until every value it needs is there. */
 export interface RcnIssueFigures {
   bagsKg: number | null;
   palletKg: number | null;
   netKg: number | null;
 }
 
-/** Real check, the sheet's first row (BTM 1001): 644 bags × 0.69 = 444.36; 25 pallets × 71.32 = 1,783; 48,375 − 444.36 = 47,930.64. */
-export function rcnIssueFigures(v: Partial<RcnIssueValues>): RcnIssueFigures {
+/** Each figure as worked out from the typed values alone, ignoring any typed over it: what the form offers to go back to. */
+export function rcnIssueWorkedOut(v: Partial<RcnIssueValues>): RcnIssueFigures {
   const [bags, avgBag, pallets, avgPallet, gross] = [numOf(v.bags), numOf(v.avgBagKg), numOf(v.pallets), numOf(v.avgPalletKg), numOf(v.grossKg)];
-  const bagsKg = bags === null || avgBag === null ? null : round2(bags * avgBag);
+  // The net comes off the bags weight in force, typed or worked out, so correcting the bags weight carries through.
+  const bagsKg = numOf(v.bagsKgTyped) ?? (bags === null || avgBag === null ? null : round2(bags * avgBag));
   return {
-    bagsKg,
+    bagsKg: bags === null || avgBag === null ? null : round2(bags * avgBag),
     palletKg: pallets === null || avgPallet === null ? null : round2(pallets * avgPallet),
     netKg: gross === null || bagsKg === null ? null : round2(gross - bagsKg),
+  };
+}
+
+/** Real check, the sheet's first row (BTM 1001): 644 bags × 0.69 = 444.36; 25 pallets × 71.32 = 1,783; 48,375 − 444.36 = 47,930.64. */
+export function rcnIssueFigures(v: Partial<RcnIssueValues>): RcnIssueFigures {
+  const worked = rcnIssueWorkedOut(v);
+  return {
+    bagsKg: numOf(v.bagsKgTyped) ?? worked.bagsKg,
+    palletKg: numOf(v.palletKgTyped) ?? worked.palletKg,
+    netKg: numOf(v.netKgTyped) ?? worked.netKg,
   };
 }
 
@@ -108,7 +137,7 @@ export function rcnIssueProblems(v: Partial<RcnIssueValues>): Partial<Record<Rcn
     const raw = (v[f] ?? "").trim();
     const name = RCN_ISSUE_LABELS[f];
     if (!raw) {
-      if (REQUIRED.includes(f)) out[f] = hard(f === "rcnType" || f === "binStatus" ? `Choose the ${name.toLowerCase()}.` : `Enter the ${name.toLowerCase()}.`);
+      if (rcnIssueRequired(f, v)) out[f] = hard(f === "rcnType" || f === "binStatus" ? `Choose the ${name.toLowerCase()}.` : `Enter the ${name.toLowerCase()}.`);
       continue;
     }
     if (f === "rcnType" && !(RCN_TYPES as readonly string[]).includes(raw)) { out[f] = hard(`RCN must be ${RCN_TYPES.join(" or ")}.`); continue; }
@@ -127,7 +156,7 @@ export function rcnIssueProblems(v: Partial<RcnIssueValues>): Partial<Record<Rcn
     out.bags = soft(`More bags issued (${bags}) than in stock after drying (${stock}). Please check.`);
   }
   const { netKg } = rcnIssueFigures(v);
-  if (!out.grossKg && netKg !== null && netKg <= 0) out.grossKg = soft("The gross is not more than the bags' weight, so the net is 0 or less. Please check.");
+  if (!out.grossKg && !out.netKgTyped && netKg !== null && netKg <= 0) out.grossKg = soft("The gross is not more than the bags' weight, so the net is 0 or less. Please check.");
   return out;
 }
 

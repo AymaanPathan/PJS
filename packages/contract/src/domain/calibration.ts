@@ -283,16 +283,21 @@ export interface SiloPool {
   inKg: number;
   cookedKg: number;
   stockKg: number;
+  /**
+   * Of the stock, gross sent from a production bin before its day's net is known (8 Dec 2026). It can be cooked; once the
+   * day-end weights are saved it becomes its net, and the stock goes down by that day's bags, pallets, dust and voids.
+   */
+  pendingGrossKg: number;
 }
 
 /**
  * "Silo stock = opening + calibrated in − cooked". Opening is 0: the app's silos start empty. Cooked is each Lot's kg out
  * of the silos (cooking.ts lotCookFigures: its cooker loads and adjusted quantity).
  */
-export function siloPool(loads: { kg: number }[], cooks: { kg: number }[] = []): SiloPool {
+export function siloPool(loads: { kg: number; pendingGrossKg?: number }[], cooks: { kg: number }[] = []): SiloPool {
   const inKg = kg2(loads.reduce((n, l) => n + l.kg, 0));
   const cookedKg = kg2(cooks.reduce((n, c) => n + c.kg, 0));
-  return { inKg, cookedKg, stockKg: kg2(inKg - cookedKg) };
+  return { inKg, cookedKg, stockKg: kg2(inKg - cookedKg), pendingGrossKg: kg2(loads.reduce((n, l) => n + (l.pendingGrossKg ?? 0), 0)) };
 }
 
 /** RCN into the silos: a "Send to silos" from a production bin, or a load with its own final weight (no production bin). */
@@ -300,7 +305,10 @@ export interface SiloIn {
   date: string;
   batchCode: string;
   factoryBin: string | null;
+  /** All of it: its net, and any gross whose net isn't known yet. */
   kg: number;
+  /** The part of `kg` sent as gross before its day-end weights were saved (dayEndWeights takeOutShares); its net replaces it then. */
+  pendingGrossKg?: number;
 }
 
 /** A Lot's cooking on one day (cooking.ts CookDay, with the Lot it belongs to). */
@@ -321,6 +329,8 @@ export interface SiloCook {
 export interface SiloStockLine {
   date: string;
   kind: "in" | "cook";
+  /** On an "in" line: the part of inKg sent as gross, its net not known yet. */
+  pendingGrossKg: number;
   batchCode: string;
   factoryBin: string | null;
   lotCode: string | null;
@@ -342,8 +352,8 @@ const noSizes = (): Record<SiloSize, number> => Object.fromEntries(SILO_SIZE_KEY
  */
 export function siloStockLines(ins: SiloIn[], cooks: SiloCook[]): SiloStockLine[] {
   const events = [
-    ...ins.map((i, n) => ({ order: [i.date, 0, n] as const, line: { date: i.date, kind: "in" as const, batchCode: i.batchCode, factoryBin: i.factoryBin, lotCode: null, inKg: kg2(i.kg), sizes: noSizes(), cookedKg: 0, adjustedKg: 0 } })),
-    ...cooks.map((c, n) => ({ order: [c.date, 1, n] as const, line: { date: c.date, kind: "cook" as const, batchCode: c.batchCode, factoryBin: c.factoryBin, lotCode: c.lotCode, inKg: 0, sizes: c.sizes, cookedKg: kg2(c.cookedKg), adjustedKg: kg2(c.adjustedKg) } })),
+    ...ins.map((i, n) => ({ order: [i.date, 0, n] as const, line: { date: i.date, kind: "in" as const, pendingGrossKg: kg2(i.pendingGrossKg ?? 0), batchCode: i.batchCode, factoryBin: i.factoryBin, lotCode: null, inKg: kg2(i.kg), sizes: noSizes(), cookedKg: 0, adjustedKg: 0 } })),
+    ...cooks.map((c, n) => ({ order: [c.date, 1, n] as const, line: { date: c.date, kind: "cook" as const, pendingGrossKg: 0, batchCode: c.batchCode, factoryBin: c.factoryBin, lotCode: c.lotCode, inKg: 0, sizes: c.sizes, cookedKg: kg2(c.cookedKg), adjustedKg: kg2(c.adjustedKg) } })),
   ].sort((x, y) => x.order[0].localeCompare(y.order[0]) || x.order[1] - y.order[1] || x.order[2] - y.order[2]);
   let closing = 0;
   return events.map(({ line }) => {

@@ -39,7 +39,8 @@ export const QUALITY_SECTIONS: Record<QualitySection, QualitySectionInfo> = {
   unit_reception: { label: "Reception from Unit warehouse", where: "Reception › From Unit warehouse › the lot › Quality", icon: "local_shipping", approver: "warehouse_incharge", siteTypes: ["CENTRAL"] },
   drying: { label: "Drying", where: "Sun drying: a truck on the yard, or a Bin in Warehouse activities", icon: "wb_sunny", approver: "warehouse_incharge", siteTypes: ["UNIT", "CENTRAL"] },
   transfer_lot: { label: "Transfer lot", where: "Transfers › Lots to send", icon: "inventory_2", approver: "warehouse_incharge", siteTypes: ["UNIT"] },
-  production_issue: { label: "Issue to production", where: "Production runs › the run › the load › Issue to production", icon: "outbox", approver: "warehouse_incharge", siteTypes: ["CENTRAL"] },
+  // No QFS check at issue any more (user, 8 Dec 2026): kept so the checks already taken still read, offered at no site.
+  production_issue: { label: "Issue to production", where: "Production runs › the run › the load › Issue to production", icon: "outbox", approver: "warehouse_incharge", siteTypes: [] },
   production_intake: { label: "Production intake", where: "Production runs › the run › Intake › the load", icon: "conveyor_belt", approver: "warehouse_incharge", siteTypes: ["CENTRAL"] },
   production: { label: "Production", where: "Production runs › the run › its stage", icon: "precision_manufacturing", approver: "production_incharge", siteTypes: ["CENTRAL"] },
 };

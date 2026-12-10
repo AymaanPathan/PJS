@@ -76,6 +76,18 @@ const NEW_PLATE = `[A-Z]{2}${SEP}\\d{3}${SEP}[A-Z]{2}${SEP}\\d{2}`;
 const PLATE = `(?:${OLD_PLATE}|${NEW_PLATE})`;
 const VEHICLE_NO_PATTERN = new RegExp(`^${PLATE}(?: */ *${PLATE})?$`, "i");
 
+const VEHICLE_NO_EXAMPLE = "827KT01 or AA459KL03 (with a trailer: 4972KB01/9901KD01)";
+
+/**
+ * A truck number that doesn't look like an Ivorian plate: a warning, as at reception. Production's dispatch trucks are
+ * the same trucks (all 190 plates in the Waste Management Dispatch Tracker match, 9 Dec 2026), so they reuse it.
+ */
+export function vehicleNoProblem(raw: string | undefined, name = "Truck number"): FieldProblem | undefined {
+  const value = (raw ?? "").trim();
+  if (!value || VEHICLE_NO_PATTERN.test(value)) return undefined;
+  return { message: `${name} "${value}" doesn't look like a plate. It should look like ${VEHICLE_NO_EXAMPLE}.`, soft: true };
+}
+
 const U = USUAL_RANGES;
 /** A usual range scaled by a factor: a truck's pallets from its bags (30 a pallet), triage tonnes from kilograms. */
 const scaled = (r: { min: number; max: number }, by: number) => ({ min: Math.floor(r.min * by), max: Math.ceil(r.max * by) });
@@ -102,7 +114,7 @@ const KOR: Rule = { number: { positive: true, max: 80, unit: "lbs", usual: U.kor
 /** By stage, by the field's exact label (stages.ts). A field not listed here is free text. */
 export const FIELD_RULES: Record<string, Record<string, Rule>> = {
   "n-gate": {
-    "VEHICLE NO.": { format: { pattern: VEHICLE_NO_PATTERN, example: "827KT01 or AA459KL03 (with a trailer: 4972KB01/9901KD01)" } },
+    "VEHICLE NO.": { format: { pattern: VEHICLE_NO_PATTERN, example: VEHICLE_NO_EXAMPLE } },
   },
   "n-verify": {
     // 674 of 674 codes in the 2026 workbook are NNNN-NNNN, but the team also writes a plain number here (77583), the same
