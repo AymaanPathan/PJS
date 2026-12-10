@@ -84,18 +84,17 @@ under their old names; the old `Trucks` and
 | Calibration | **5. Silo Moves** | — | kg moved by hand after a failed check | recorded; the silos' total doesn't change |
 | Cooking | **6. Cooking Process** | 6. Cooking Process Report | a Lot's kg per size, and its Adjusted Quantity | a new Lot No makes the Lot; takes the kg out of the silos' total (never more than they hold). When the Lot also has cooker loads (tab 7), its kg per size are those loads added up, and any difference from this tab is shown on the Lot. The adjusted quantity leaves the silos but isn't left to shell |
 | Cooking | **7. Cooking Cycles Monitoring** | 17. Cooking Cycles Monitoring report (Online) | a cooker load | recorded on the Lot; Cooker No, Size, Silo Name (the cooling silo the load went into: one of A++, A+, A1, A2, AB, B1, B2, B3, BC, C1, C2, C3, D, DE), Gate No (1, 2 or 3) and Quantity are required. The loads, added up per size, are the Lot's kg; each takes its kg out of the silos |
-| Cooking | **8. Cooking Waste Water** | — | a tank quantity | recorded on the Lot |
-| Cooking | **9. Cooling** | — | when a Lot's cooking finished (Date In, Time In) | starts the 24 h clock. The Lot's cooling silos come from its cooker loads; Cooling Silo may be left blank |
-| Cooking | **10. Cooling Checks** | — | a QC-4 | Result `OK` or `Wait`; shelling opens on OK |
-| Shelling | **11. Shelling Process** | 7. Shelling process Report | a day's outputs | the app works out good and final kernels, shell dust, shell and every % |
-| Shelling | **12. Shelling Line wise Data** | 23. Shelling Line wise Processing Data | a line's run, with its uncut re-run and breakdown | recorded on a Lot past QC-4; durations, Uncut % and Cutting Hrs worked out |
-| Shelling | **13. Shelling Machine Frequency**, **14. Shelling Machine Quality** | 21, 13 | one row of each sheet | recorded on a Lot past QC-4 |
-| Shelling | **15. Uncut Checks** | — | a QTY-1 | recorded on a Lot past QC-4 |
-| Shelling | **16. Shell Waste Sample** | 11. Shell Waste Sample Report | a QC-6 sample | recorded on a Lot past QC-4 |
-| Colour sorting | **17. Shelled Kernels Quality** | 12. Shelled Kernels Quality Report | a QC-7 sample; Sampling Point `Before CS` or `After CS` | recorded on a shelled Lot; an After CS row's Result is `OK` or `No`. Borma rows wait for Borma |
-| By-products | **18. Boiler Consumption** | 21. Boiler Consumption | a day's shell burned | takes the kg out of the shell silo |
-| By-products | **19. Waste Management Dispatch** | 15. Waste Management Dispatch Tracker | a waste truck; Category `Calibration Dust`, `Cooking Waste Water`, `Shell Dust` or `Black Rejection` | filled in as the truck moves; a Gate Pass No closes it and takes its net out of that store. Factory, toilet and pouch waste aren't production by-products and are refused |
-| By-products | **20. Shell Dispatch Tracker** | 16. Shell Dispatch Tracker | a shell truck | as above, from the shell silo |
+| Cooking | **8. Cooling** | — | when a Lot's cooking finished (Date In, Time In) | starts the 24 h clock. The Lot's cooling silos come from its cooker loads; Cooling Silo may be left blank |
+| Cooking | **9. Cooling Checks** | — | a QC-4 | Result `OK` or `Wait`; shelling opens on OK |
+| Shelling | **10. Shelling Process** | 7. Shelling process Report | a day's outputs | the app works out good and final kernels, shell dust, shell and every % |
+| Shelling | **11. Shelling Line wise Data** | 23. Shelling Line wise Processing Data | a line's run, with its uncut re-run and breakdown | recorded on a Lot past QC-4; durations, Uncut % and Cutting Hrs worked out |
+| Shelling | **12. Shelling Machine Frequency**, **13. Shelling Machine Quality** | 21, 13 | one row of each sheet | recorded on a Lot past QC-4 |
+| Shelling | **14. Uncut Checks** | — | a QTY-1 | recorded on a Lot past QC-4 |
+| Shelling | **15. Shell Waste Sample** | 11. Shell Waste Sample Report | a QC-6 sample | recorded on a Lot past QC-4 |
+| Colour sorting | **16. Shelled Kernels Quality** | 12. Shelled Kernels Quality Report | a QC-7 sample; Sampling Point `Before CS` or `After CS` | recorded on a shelled Lot; an After CS row's Result is `OK` or `No`. Borma rows wait for Borma |
+| By-products | **17. Boiler Consumption** | 21. Boiler Consumption | a day's shell burned | takes the kg out of the shell silo |
+| By-products | **18. Waste Management Dispatch** | 15. Waste Management Dispatch Tracker | a waste truck; Category `Calibration Dust`, `Cooking Waste Water`, `Shell Dust` or `Black Rejection` | filled in as the truck moves; both weights and the Vendor close it and take its net out of that store (cooking waste water has no store: no client file says how much is made, so its trucks are only recorded). Factory, toilet and pouch waste aren't production by-products and are refused |
+| By-products | **19. Shell Dispatch Tracker** | 16. Shell Dispatch Tracker | a shell truck | as above, from the shell silo |
 
 A blank ID column (Entry ID, Truck ID, …) means "add a new row"; a row identical to a saved one is that record, so the
 client's own file can be uploaded without any ID column at all.
@@ -139,6 +138,27 @@ works them out as reports), 8, 18 and 20 (Borma, not built), 14 (Final Output An
 - Status, KOR, pallet no., net weight and "to silos" are shown and worked out; an upload never reads them.
 - **Not yet:** loads from before the tally form (April – 19 July 2026, BTM 1001–1055 and 101–108) have no
   pallet rows, only the register's totals, so they can't be uploaded with their kg.
+
+## The cooker log on a run's Cooking page (file 17 in, file 6 out)
+
+14 cookers run at once (~190 loads a day), so the floor keeps **17. Cooking Cycles Monitoring report** as it always
+has, and the Production Incharge uploads it on the run's **Cooking** page (**Upload cooker log**). The file is read
+as it is: its **Online** sheet, its own column words, its total row under the lines ignored.
+
+- **A Lot the run doesn't have yet is started (step 1)** from the file: on its first line's DATE, from its Bin No
+  (every Lot in the file has one bin and one date). Only the run's own Lots are taken: a Lot of another run, a Bin No
+  that isn't one of the run's production bins, or a date before the run started is left alone and counted.
+- **Each line becomes a cooker load (step 2).** Lines the Lot already has are left out, so the whole file can be
+  uploaded again every day and only the new lines go in. A line is saved as the file has it: a blank pressure or a
+  Stop equal to Start is a warning, not a refusal. A line with no Lot, size or quantity is refused.
+- **Never more than the silos hold:** a Lot whose new loads come to more than the run has left in its silos is
+  refused, with both figures. A Lot already marked Cooking finished takes no new loads.
+- The preview lists every Lot of the run in the file with its kg by size (its row of file 6) before anything is saved.
+
+**Download cooking report** writes the run's **6. Cooking Process Report**: one row per Lot, in the client's columns
+(Date, Week, Month, BIN No, Lot No, the nine sizes, Adjusted Quantity, Total Qty, No of Bags). Its kg per size are the
+Lot's cooker loads added up, worked out at each download. In the client's own files, 91 of the 118 Lots match their
+file-6 row to the kg; the other 27 differ by typing slips in file 6 (a size's figure, or a date one day later).
 
 ---
 
