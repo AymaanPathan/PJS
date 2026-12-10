@@ -138,7 +138,7 @@ function demoRows(): Record<string, Row[]> {
   // By-products: 12 shell trucks out and 12 boiler readings, from the shell the shelling made.
   for (let i = 0; i < 12; i++) {
     add("Boiler", { DATE: day(26 + i), "QTY Consumed (Kg's)": 10 + i, "Running Hours": 8 });
-    add("Trucks", { Stream: "Shell", DATE: day(26 + i), "TRUCK NO": `DEMO-T${i + 1}`, "Documents Checked": "Yes", "TARE WEIGHT": 1000, "GROSS WEIGHT": 1010 + i, Vendor: i % 2 ? "Demo buyer B" : "Demo buyer A", "Gate Pass No": `GP-DEMO-${i + 1}` });
+    add("Trucks", { Stream: "Shell", DATE: day(26 + i), "TRUCK NO": `DEMO-T${i + 1}`, "Documents Checked": "Yes", "TARE WEIGHT": 1000, "GROSS WEIGHT": 1010 + i, Vendor: i % 2 ? "Demo buyer B" : "Demo buyer A" });
   }
 
   return rows;

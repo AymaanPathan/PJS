@@ -2469,6 +2469,7 @@ model ProductionBatch {
   lots         FactoryLot[]
   dayEnds      DayEndWeight[]
   takeOuts     ProductionBinTakeOut[]
+  peelingDays  PeelingDay[]
 
   @@unique([warehouse, name])
   @@index([warehouse])
@@ -2532,23 +2533,27 @@ model RcnReceipt {
 
 /// The warehouse's issue of a load to production (4 Dec 2026): one row of the client's "Factory Warehouse RCN Transfer to
 /// Production Report", typed by the warehouse. Values as typed; bag weight, pallet weight and net are worked out (contract
-/// domain/rcnIssue.ts), never stored. Its own table so it can be taken away whole if the client says it isn't needed.
+/// domain/rcnIssue.ts), stored only when a person types over them. Its own table so it can be taken away whole if the client says it isn't needed.
 model RcnIssue {
-  rcnReceiptId String     @id
-  rcnReceipt   RcnReceipt @relation(fields: [rcnReceiptId], references: [id], onDelete: Cascade)
-  rcnType      String
-  binStatus    String
-  dryBin       String?
-  bagsInStock  String?
-  bags         String
-  avgBagKg     String
-  pallets      String?
-  avgPalletKg  String?
-  grossKg      String
-  remarks      String?
-  savedById    String
-  savedBy      User       @relation("RcnIssueSaver", fields: [savedById], references: [id])
-  savedAt      DateTime   @default(now()) @updatedAt
+  rcnReceiptId  String     @id
+  rcnReceipt    RcnReceipt @relation(fields: [rcnReceiptId], references: [id], onDelete: Cascade)
+  rcnType       String
+  binStatus     String
+  dryBin        String?
+  bagsInStock   String?
+  bags          String
+  avgBagKg      String
+  pallets       String?
+  avgPalletKg   String?
+  grossKg       String
+  /// Typed over the worked-out bag weight, pallet weight, net (7 Dec 2026); null = worked out.
+  bagsKgTyped   String?
+  palletKgTyped String?
+  netKgTyped    String?
+  remarks       String?
+  savedById     String
+  savedBy       User       @relation("RcnIssueSaver", fields: [savedById], references: [id])
+  savedAt       DateTime   @default(now()) @updatedAt
 }
 
 /// Phase 1, step 3: one pallet of a load on the scale — a row of the client's "RCN Receipts Tally Sheet"
@@ -2634,11 +2639,29 @@ model ProductionBinTakeOut {
   date        String
   factoryBin  String
   kg          String
+  /// "net" out of the bin's known net, "gross" out of gross still waiting for its day-end weights (8 Dec 2026)
+  basis       String          @default("net")
   createdById String
   createdBy   User            @relation("TakeOutAuthor", fields: [createdById], references: [id])
   createdAt   DateTime        @default(now())
 
   @@index([batchCode, factoryBin])
+}
+
+/// A factory's list of production bins (8 Dec 2026): what the Production Incharge picks a pallet's bin from, and adds to.
+/// One code per bin: two spellings of one bin (ANA-3B, ANA-03B) are refused (contract domain/factoryBins.ts). Not the old
+/// ProductionBin import, which mixes Lot numbers in with the bins.
+model FactoryBin {
+  id          Int      @id @default(autoincrement())
+  /// The factory (a Warehouse master name), as ProductionBatch.warehouse.
+  warehouse   String
+  code        String
+  /// Null on a bin listed from the pallets weighed before the list existed.
+  createdById String?
+  createdBy   User?    @relation("FactoryBinAuthor", fields: [createdById], references: [id])
+  createdAt   DateTime @default(now())
+
+  @@unique([warehouse, code])
 }
 
 model RcnMoistureCheck {
@@ -2752,6 +2775,8 @@ model FactoryLot {
   coolingSilo String?
   /// "YYYY-MM-DDTHH:MM", factory time as typed: when the 24 h clock started.
   coolingAt   String?
+  /// The cooking report's "No of Bags", typed (7 Dec 2026); null = total ÷ 80, the sheet's formula.
+  bags        String?
   createdById String
   createdBy   User            @relation("FactoryLotCreator", fields: [createdById], references: [id])
   createdAt   DateTime        @default(now())
@@ -2828,6 +2853,8 @@ model ShellingDay {
   blackRejectionKg String?
   firstPassUncutKg String?
   finalUncutKg     String?
+  /// Typed shell dust (9 Dec 2026, user): the client weighs it on most days. Null = 1.5 % of the input, worked out.
+  shellDustKg      String?
   createdById      String
   createdBy        User       @relation("ShellingDayAuthor", fields: [createdById], references: [id])
   createdAt        DateTime   @default(now())
@@ -2852,13 +2879,10 @@ model TruckMovement {
   buyer            String?
   category         String?
   price            String?
-  /// Set = closed. Unique per factory, as the doc asks.
-  gatePassNo       String?
   createdById      String
   createdBy        User      @relation("TruckMovementAuthor", fields: [createdById], references: [id])
   createdAt        DateTime  @default(now())
 
-  @@unique([warehouse, gatePassNo])
   @@index([warehouse])
 }
 
@@ -2875,6 +2899,25 @@ model BoilerReading {
   createdAt    DateTime  @default(now())
 
   @@index([warehouse])
+}
+
+/// A day of manual peeling (Phase 7), the "Manual Peeling Individual peformance" workbook's Online Sheet row and its
+/// Database column for the day: kg per grade, and each worker's kg. Per production run and day, not per Lot: the sheet
+/// has no Lot. Total, manpower and kg per head are worked out (contract domain/peeling.ts), never stored.
+model PeelingDay {
+  id          Int             @id @default(autoincrement())
+  batchCode   String
+  batch       ProductionBatch @relation(fields: [batchCode], references: [code], onDelete: Restrict)
+  date        String
+  /// { "WW": "44", "CW": "4", ... } as typed; a blank grade is left out.
+  grades      Json
+  /// [{ "name": "KONAN AHOU EDWIG", "kg": "6.04" }, ...] as typed.
+  workers     Json
+  createdById String
+  createdBy   User            @relation("PeelingDayAuthor", fields: [createdById], references: [id])
+  createdAt   DateTime        @default(now())
+
+  @@index([batchCode])
 }
 
 // ── User management ───────────────────────────────────────────────────────
@@ -2937,6 +2980,7 @@ model User {
   weighedPallets          RcnPallet[]                    @relation("RcnPalletWeigher")
   savedDayEnds            DayEndWeight[]                 @relation("DayEndSaver")
   productionTakeOuts      ProductionBinTakeOut[]         @relation("TakeOutAuthor")
+  factoryBinsAdded        FactoryBin[]                   @relation("FactoryBinAuthor")
   finalisedRcnReceipts    RcnReceipt[]                   @relation("RcnReceiptFinaliser")
   acceptedRcnReceipts     RcnReceipt[]                   @relation("RcnReceiptAccepter")
   sizingChecks            SizingCheck[]                  @relation("SizingCheckAuthor")
@@ -2949,6 +2993,7 @@ model User {
   shellingDays            ShellingDay[]                  @relation("ShellingDayAuthor")
   truckMovements          TruckMovement[]                @relation("TruckMovementAuthor")
   boilerReadings          BoilerReading[]                @relation("BoilerReadingAuthor")
+  peelingDays             PeelingDay[]                   @relation("PeelingDayAuthor")
   workbookUploads         ProductionWorkbookUpload[]     @relation("WorkbookUploader")
   ficheUploads            FicheDocument[]                @relation("FicheUploader")
 
