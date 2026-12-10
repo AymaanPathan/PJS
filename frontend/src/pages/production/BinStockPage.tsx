@@ -6,7 +6,7 @@ import { FilterBar } from "../../components/ui/FilterBar";
 import { SearchSelect } from "../../components/ui/SearchSelect";
 import { StatBlock } from "../../components/ui/StatBlock";
 import { formatKg } from "../../components/production/batchUi";
-import { PRODUCTION_PAGE_SIZE, dateCol, grouped, inDetails, kgCol, textCol } from "../../components/production/columns";
+import { PRODUCTION_PAGE_SIZE, dateCol, grouped, inDetails, kgCol, sentKgCol, textCol } from "../../components/production/columns";
 import { loadHref } from "../../components/production/IntakeStage";
 import { useBinStockReport } from "../../state/rcnReceipts";
 import { ProductionFactorySwitcher } from "../../state/productionFactory";
@@ -46,7 +46,7 @@ export function BinStockPage() {
         ? <span className="flex flex-col gap-1">{l.loads.map((x) => <Link key={x.id} to={loadHref({ id: x.id, batchCode: x.batchCode })} className="font-semibold text-brand-700 hover:text-brand-800">BTM {x.btmNo} · {x.sourceBin} · {x.id}</Link>)}</span>
         : "-"),
     }, "RCN received"),
-    grouped(kgCol("Sent to silos", (l) => l.sentKg, { zeroAsDash: true }), "Calibration"),
+    grouped(sentKgCol("Sent to silos", (l) => l.sentKg, (l) => l.sentPendingGrossKg), "Calibration"),
     grouped(kgCol("Closing", (l) => l.closingKg, { strong: true }), "Stock"),
   ];
 

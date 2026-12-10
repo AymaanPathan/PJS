@@ -76,8 +76,8 @@ export const PRODUCTION_STAGES = [
   { id: "cooking", label: "Cooking", built: true, sheets: "6. Cooking Process Report · 17. Cooking Cycles Monitoring · Daily production report (cooling silos)", text: "Steam-cook the nuts size by size to make a Lot, each load into a cooling silo, then rest the Lot 24 hours before its check." },
   { id: "shelling", label: "Shelling", built: true, sheets: "7. Shelling process Report · 13. Shelling Machine Quality Reports", text: "Cut the shells open and record what comes out: kernels, uncut nuts, shell and shell dust." },
   { id: "colour_sort", label: "Colour sorting", built: true, sheets: "12. Shelled Kernels Quality Report", text: "A camera machine splits the kernels into wholes, pieces, rejection + oil and black rejection. Check the sorter before and after." },
-  { id: "borma", label: "Borma ovens", built: false, sheets: "8. Borma Process Report", text: "Dry the kernels in the ovens, trolley by trolley." },
-  { id: "peeling", label: "Peeling & grading", built: false, sheets: "", text: "Humidify, peel and grade the kernels." },
+  { id: "borma", label: "Borma ovens", built: true, sheets: "18. Borma Loss Tally Sheet · 20. Borma Machine Monitoring report · 14. Final Output Analysis Report · 8. Borma Process Report", text: "Dry the kernels in the ovens, trolley by trolley: each trolley weighed before and after, each oven run, then QC-8." },
+  { id: "peeling", label: "Peeling & grading", built: true, sheets: "Manual Peeling Individual peformance", text: "Peel by hand what the Borma sent to peeling, into its grades, and follow each worker's kg." },
   { id: "packing", label: "Packing & dispatch", built: false, sheets: "", text: "Pack, check and dispatch the finished goods." },
 ] as const;
 

@@ -2,6 +2,7 @@
 import { api } from "../repository/api";
 import type { RcnReceipt } from "@anagroci/contract/types/rcnReceipt";
 import type { ChangeLogRecord } from "@anagroci/contract/types/changeLog";
+import type { ByProductsView } from "@anagroci/contract/types/lots";
 import type { BinStockReport, ProductionBinsView } from "@anagroci/contract/types/productionBins";
 import { useLoaded, type Loaded, type LoadOptions } from "./useLoaded";
 import { useProductionFactory } from "./productionFactory";
@@ -35,7 +36,21 @@ export function useProductionBins(batchCode: string, options?: LoadOptions): { v
   return { view: loaded.rows[0] ?? null, loading: loaded.loading, error: loaded.error, refetch: loaded.refetch };
 }
 
+/** The factory's list of production bins (8 Dec 2026), read again on every live update so a bin added on another screen shows. */
+export function useFactoryBins(): { bins: string[]; loading: boolean; error: string | null; refetch: () => Promise<void> } {
+  const live = useLiveVersion();
+  const loaded = useLoaded(async () => [await api.listFactoryBins()], [useProductionFactory().factory], { reloadOn: String(live) });
+  return { bins: loaded.rows[0] ?? [], loading: loaded.loading, error: loaded.error, refetch: loaded.refetch };
+}
+
 /** The production bin stock report: every production bin at the factory, read again on every live update. */
+/** The factory's by-products: stores, trucks and boiler, for the By-products page. */
+export function useByProducts(): { data: ByProductsView | null; error: string | null; reload: () => Promise<void> } {
+  const live = useLiveVersion();
+  const loaded = useLoaded(async () => [await api.getByProducts()], [useProductionFactory().factory], { reloadOn: String(live) });
+  return { data: loaded.rows[0] ?? null, error: loaded.error, reload: loaded.refetch };
+}
+
 export function useBinStockReport(): { report: BinStockReport | null; loading: boolean; error: string | null } {
   const live = useLiveVersion();
   const loaded = useLoaded(async () => [await api.getBinStockReport()], [useProductionFactory().factory], { reloadOn: String(live) });

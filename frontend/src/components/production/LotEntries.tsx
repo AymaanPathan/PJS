@@ -3,16 +3,18 @@ import { ReviewBar } from "./ReviewBar";
 import { Button } from "../ui/Button";
 import { DataTable, type Column } from "../ui/DataTable";
 import { DateInput } from "../ui/DateInput";
-import { Field, Input, Select, inputClass } from "../ui/Input";
+import { Field, inputClass } from "../ui/Input";
 import { Modal } from "../ui/Modal";
-import { SearchSelect } from "../ui/SearchSelect";
+import { SearchSelect, type SearchSelectOption } from "../ui/SearchSelect";
 import { Pill } from "../ui/Pill";
 import { api, ApiError } from "../../repository/api";
 import { SILO_SIZES, siloLabel, type SiloSize } from "@anagroci/contract/domain/calibration";
 import { formatDate, todayIso } from "@anagroci/contract/domain/dateFormat";
-import { ENTRY_DEFS, SHELLING_LINES, entryError, entryFieldText, entryFigures, entryNotes, type EntryField, type EntryKind } from "@anagroci/contract/domain/lotEntries";
+import { ENTRY_DEFS, entryFieldProblems, entryFieldNotes, entryFieldText, entryFigures, busyMachines, entryFollows, entryNotes, entryStarts, isOpenEntry, type EntryKind } from "@anagroci/contract/domain/lotEntries";
 import type { LotEntryView, LotView } from "@anagroci/contract/types/lots";
 import { PRODUCTION_PAGE_SIZE, dateCol, statusCol, textCol } from "./columns";
+import { OpenEntries } from "./OpenEntries";
+import { FieldControl } from "./EntryFieldControl";
 
 export interface LotPermissions {
   /** The floor's own records (the Production Incharge / Admin). */
@@ -46,8 +48,10 @@ export interface LotChoice {
  * `choices`: a field whose options come from the page (the run's production bins), drawn as a searchable dropdown.
  * `lots`: the Lots the form may save to, shown as a Lot field at its top; `lot` is the one chosen to start with.
  */
-export function EntryList({ kind, lot, can, startValues, choices, lots, closed, hideHelp, onChanged }: {
+export function EntryList({ kind, lot, can, startValues, choices, lots, runLoads, closed, hideHelp, onChanged }: {
   kind: EntryKind; lot: LotView; can: LotPermissions; startValues?: Record<string, string>; choices?: Record<string, string[]>; lots?: LotChoice[]; closed?: boolean;
+  /** Every Lot's lines of the run: a cooker is in use whichever Lot's load is in it (9 Dec 2026). */
+  runLoads?: LotEntryView[];
   /** The page already says what the record is for (a timeline stage), so the list doesn't repeat it. */
   hideHelp?: boolean;
   onChanged: () => void;
@@ -108,6 +112,7 @@ export function EntryList({ kind, lot, can, startValues, choices, lots, closed, 
     <div className="space-y-3">
       {!hideHelp && <p className="text-[13px] text-warmstone-800">{def.help}</p>}
       {mayAdd && <Button icon="add" onClick={() => setAdding(true)}>Add {def.title.toLowerCase()}</Button>}
+      {def.open && <OpenEntries kind={kind} lot={lot} canFinish={can.canFloor} onChanged={onChanged} />}
       {waiting.length > WAITING_SHOWN && can.canReview && (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border-2 border-ambernut-300 bg-ambernut-50 p-4">
           <p className="text-[13px] text-ambernut-900"><b>{waiting.length} waiting for your approval.</b> The first {WAITING_SHOWN} are below; all of them are in the list.</p>
@@ -149,7 +154,7 @@ export function EntryList({ kind, lot, can, startValues, choices, lots, closed, 
       {error && <p role="alert" className="text-[12px] text-danger-700">{error}</p>}
       {adding && (
         <Modal wide title={`${def.check ? `${def.check} · ` : ""}${def.title}, Lot ${lot.code}`} onClose={() => setAdding(false)}>
-          <EntryForm kind={kind} lot={lot} direct={can.canReview} startValues={startValues} choices={choices} lots={lots} onSaved={onChanged} onClose={() => setAdding(false)} />
+          <EntryForm kind={kind} lot={lot} direct={can.canReview} startValues={startValues} choices={choices} lots={lots} runLoads={runLoads} onSaved={onChanged} onClose={() => setAdding(false)} />
         </Modal>
       )}
     </div>
@@ -172,37 +177,23 @@ export function Notes({ notes }: { notes: string[] }) {
   );
 }
 
-function FieldControl({ field, sizes, choices, value, onChange }: { field: EntryField; sizes: SiloSize[]; choices?: string[]; value: string; onChange: (v: string) => void }) {
-  const change = (e: { target: { value: string } }) => onChange(e.target.value);
-  if (choices) return <SearchSelect id={`entry-${field.key}`} value={value} options={choices} onChange={onChange} clearable={false} aria-label={field.label} />;
-  if (field.type === "size") {
-    return (
-      <Select value={value} onChange={change}>
-        <option value="">Choose a size…</option>
-        {sizes.map((s) => <option key={s} value={s}>{siloLabel(s)}</option>)}
-      </Select>
-    );
-  }
-  if (field.type === "line" || field.type === "select") {
-    const options = field.type === "line" ? SHELLING_LINES : field.options!;
-    return (
-      <Select value={value} onChange={change}>
-        <option value="">Choose…</option>
-        {options.map((o) => <option key={o} value={o}>{o}</option>)}
-      </Select>
-    );
-  }
-  if (field.type === "time") return <Input type="time" value={value} onChange={change} />;
-  return <Input numeric={field.type === "number"} value={value} onChange={change} />;
-}
-
-function EntryForm({ kind, lot, direct, startValues: pageStart, choices, lots, onSaved, onClose }: {
-  kind: EntryKind; lot: LotView; direct: boolean; startValues?: Record<string, string>; choices?: Record<string, string[]>; lots?: LotChoice[]; onSaved: () => void; onClose: () => void;
+export function EntryForm({ kind, lot, direct, startValues: pageStart, choices, lots, runLoads, onSaved, onClose }: {
+  kind: EntryKind; lot: LotView; direct: boolean; startValues?: Record<string, string>; choices?: Record<string, string[]>; lots?: LotChoice[]; runLoads?: LotEntryView[]; onSaved: () => void; onClose: () => void;
 }) {
   const def = ENTRY_DEFS[kind];
   const [lotCode, setLotCode] = useState(lot.code);
-  const startValues = lots?.find((l) => l.code === lotCode)?.startValues ?? pageStart;
-  const defaults = { ...(def.fields.some((f) => f.key === "sampleG") ? { sampleG: "1000" } : {}), ...startValues };
+  // What the page fills in (a cooker picked on the board), then what the chosen Lot fills in (its production bin).
+  const startValues = { ...pageStart, ...lots?.find((l) => l.code === lotCode)?.startValues };
+  // What a new line starts with: the kind's own defaults from the Lot's newest line and the clock (a cooker load's next
+  // cooker no, start time, pressure), then what the page fills in. Every value stays editable.
+  const lastLine = lot.entries.filter((e) => e.kind === kind && e.status !== "rejected").at(-1)?.values;
+  // The cookers (or Borma ovens) with a line still open: the next one goes into a free one, and a busy one is warned about.
+  const cooking = busyMachines(kind, runLoads ?? lot.entries);
+  // The run's other loads of this kind, for the "already in use" warning; and the machines, each with what it holds now.
+  const others = (runLoads ?? []).filter((e) => e.kind === kind && e.status !== "rejected");
+  const machine = def.open?.machine;
+  const machineChoices = machine && runLoads ? machineOptions(machine.count, machine.word, others.filter(isOpenEntry), machine.key) : undefined;
+  const defaults = { ...(def.fields.some((f) => f.key === "sampleG") ? { sampleG: "1000" } : {}), ...entryStarts(kind, new Date(), lastLine, cooking), ...startValues };
   const [date, setDate] = useState(todayIso());
   const [values, setValues] = useState<Record<string, string>>(defaults);
   const [decision, setDecision] = useState<string | undefined>();
@@ -214,12 +205,19 @@ function EntryForm({ kind, lot, direct, startValues: pageStart, choices, lots, o
   const sizes = kind === "line_run" || kind === "cooker_log" ? SILO_SIZES.map((s) => s.key) : lot.cookedSizes;
   const canRepeat = def.fields.some((f) => f.keep);
   const figures = entryFigures(kind, values);
-  const notes = entryNotes(kind, values, { date, coolingAt: lot.coolingAt });
+  // A field's own warning shows under its box, so it isn't listed again with the rest.
+  const fieldNotes = entryFieldNotes(kind, values);
+  const notes = entryNotes(kind, values, { date, coolingAt: lot.coolingAt, busy: cooking, loads: runLoads ? others : undefined }).filter((n) => !Object.values(fieldNotes).includes(n));
+  const problems = entryFieldProblems(kind, { date, values, decision }, lot.cookedSizes);
+  const blank = (key: string) => !(key === "date" ? date : key === "decision" ? decision ?? "" : values[key] ?? "").trim();
+  // A wrong value is said under its box as it is typed; what is still blank is listed beside Save, which waits for it.
+  const shown = (key: string) => (problems[key] && !blank(key) ? { message: problems[key]!, soft: false } : fieldNotes[key] ? { message: fieldNotes[key]!, soft: true } : undefined);
+  const missing = Object.keys(problems).filter(blank).map((k) => (k === "date" ? "Date" : k === "decision" ? "the decision" : def.fields.find((f) => f.key === k)?.label ?? k));
+  const blocked = Object.keys(problems).length > 0;
 
   async function save(again: boolean) {
     const input = { date, values, decision };
-    const problem = entryError(kind, input, lot.cookedSizes);
-    if (problem) return setError(problem);
+    if (blocked) return;
     setSaving(true);
     setError(null);
     try {
@@ -227,8 +225,9 @@ function EntryForm({ kind, lot, direct, startValues: pageStart, choices, lots, o
       onSaved();
       if (!again) return onClose();
       // The same line and shift, the next machine: only what stays the same from one sample to the next is kept.
-      // What the page fills in for every line (the Lot's production bin on a cooker load) stays filled in too.
-      setValues({ ...startValues, ...Object.fromEntries(def.fields.filter((f) => f.keep && values[f.key]).map((f) => [f.key, values[f.key]!])) });
+      // What the page fills in for every line (the Lot's production bin on a cooker load) stays filled in too, and the
+      // kind's defaults follow on from the line just saved (the cooker no goes up by one, the start time is now).
+      setValues({ ...startValues, ...Object.fromEntries(def.fields.filter((f) => f.keep && values[f.key]).map((f) => [f.key, values[f.key]!])), ...entryStarts(kind, new Date(), values, [...cooking, ...(def.open?.machine && def.open.isOpen(values) ? [(values[def.open.machine.key] ?? "").trim()] : [])]) });
       setDecision(undefined);
       setSaved((n) => n + 1);
     } catch (err) {
@@ -252,10 +251,10 @@ function EntryForm({ kind, lot, direct, startValues: pageStart, choices, lots, o
             />
           </div>
         )}
-        <Field label="Date"><DateInput value={date} onChange={setDate} className={inputClass} /></Field>
+        <Field label="Date *" problem={shown("date")}><DateInput value={date} onChange={setDate} className={inputClass} /></Field>
         {def.fields.map((f) => (
-          <Field key={f.key} label={f.required ? f.label : `${f.label}${f.type === "number" ? "" : " (optional)"}`} hint={f.hint}>
-            <FieldControl field={f} sizes={sizes} choices={choices?.[f.key]} value={values[f.key] ?? ""} onChange={(v) => setValues((p) => ({ ...p, [f.key]: v }))} />
+          <Field key={f.key} label={f.required ? `${f.label} *` : `${f.label} (optional)`} hint={f.hint} problem={shown(f.key)}>
+            <FieldControl field={f} sizes={sizes} choices={f.key === machine?.key && machineChoices ? machineChoices : choices?.[f.key]} value={values[f.key] ?? ""} onChange={(v) => setValues((p) => ({ ...p, [f.key]: v, ...entryFollows(kind, f.key, v, p) }))} />
           </Field>
         ))}
       </div>
@@ -289,9 +288,21 @@ function EntryForm({ kind, lot, direct, startValues: pageStart, choices, lots, o
       <div className="flex items-center justify-end gap-3 flex-wrap">
         {saved > 0 && <span className="text-[12px] text-success-700 mr-auto">{saved} saved. Enter the next one.</span>}
         {def.who === "qfs" && !direct && <span className="text-[12px] text-warmstone-500">The Production Incharge will approve it.</span>}
-        {canRepeat && <Button variant="secondary" disabled={saving} onClick={() => void save(true)}>Save and add another</Button>}
-        <Button type="submit" icon={def.who === "qfs" && !direct ? "send" : "check"} disabled={saving}>{def.who === "qfs" && !direct ? "Send for approval" : "Save"}</Button>
+        {missing.length > 0 && <span className="text-[12px] text-warmstone-500 mr-auto">Still to fill in: {missing.join(", ")}.</span>}
+        {canRepeat && <Button variant="secondary" disabled={saving || blocked} onClick={() => void save(true)}>Save and add another</Button>}
+        <Button type="submit" icon={def.who === "qfs" && !direct ? "send" : "check"} disabled={saving || blocked}>{def.who === "qfs" && !direct ? "Send for approval" : "Save"}</Button>
       </div>
     </form>
   );
+}
+
+/** The machines to pick from, each saying what it holds now: "Cooker 2 · cooking A+ (25 mm), Lot ANG26L02, since 20:01". */
+function machineOptions(count: number, word: string, open: LotEntryView[], key: string): SearchSelectOption[] {
+  return Array.from({ length: count }, (_, i) => {
+    const n = String(i + 1);
+    const inIt = open.filter((e) => (e.values[key] ?? "").trim() === n);
+    const what = inIt.map((e) => `${e.values.size ? siloLabel(e.values.size as SiloSize) : "load"}, Lot ${e.lotCode}, since ${e.values.start ?? "?"}`).join("; ");
+    const name = `${word[0]!.toUpperCase()}${word.slice(1)} ${n}`;
+    return { value: n, label: inIt.length ? `${name} · in use: ${what}` : `${name} · free` };
+  });
 }

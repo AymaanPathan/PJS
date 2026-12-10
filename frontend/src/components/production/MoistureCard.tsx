@@ -109,16 +109,22 @@ function AskBar({ receipt, point, onChanged }: { receipt: RcnReceipt; point: Rcn
   }
 
   const again = checks.some((c) => c.status === "approved");
+  // QFS checks the load as issued, so the issue is saved, whole, first (7 Dec 2026; the server refuses the same).
+  const notIssued = point === "issue" && !receipt.issue;
   return (
     <div className="space-y-1.5">
       {ask ? (
         <Button variant="secondary" icon="close" disabled={busy} onClick={() => void run(() => api.cancelQualityRequest(ask.id))}>Take back the request</Button>
       ) : (
         <div className="flex flex-wrap items-center gap-3">
-          <Button icon="science" disabled={busy} onClick={() => void run(() => api.openQualityRequest(LOAD_REQUEST_KIND[point], { kind: "load", loadId: receipt.id }))}>
+          <Button icon="science" disabled={busy || notIssued} onClick={() => void run(() => api.openQualityRequest(LOAD_REQUEST_KIND[point], { kind: "load", loadId: receipt.id }))}>
             {again ? "Ask QFS for a new check" : "Ask QFS for the quality check"}
           </Button>
-          <span className="text-[12px] text-warmstone-500">The QFS Officer sees it on their Quality checks page; you approve their check here or in Approvals.</span>
+          <span className="text-[12px] text-warmstone-500">
+            {notIssued
+              ? "Save the issue above first, with every field filled in: QFS checks the load as issued."
+              : "The QFS Officer sees it on their Quality checks page; you approve their check here or in Approvals."}
+          </span>
         </div>
       )}
       {error && <p role="alert" className="text-[12px] text-danger-700">{error}</p>}

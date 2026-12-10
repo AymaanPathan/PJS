@@ -1,4 +1,5 @@
 import { useState, type FormEvent, type ReactNode } from "react";
+import { ProductionBinSelect } from "./ProductionBinSelect";
 import { Button } from "../ui/Button";
 import { ProblemText, inputClass } from "../ui/Input";
 import { api, ApiError } from "../../repository/api";
@@ -20,11 +21,10 @@ const kg2 = (n: number) => n.toLocaleString("en-US", { maximumFractionDigits: 2 
  * (Production bins); a load weighed before then, or uploaded from the tally sheet, keeps its own. Totals are the server's
  * (receipt.weighing). Production weighs (30 Nov 2026); read-only for everyone else.
  */
-export function WeighingCard({ receipt, canEdit, productionBins, onChanged }: {
+export function WeighingCard({ receipt, canEdit, onChanged }: {
   receipt: RcnReceipt;
   canEdit: boolean;
   /** The production bins this run's pallets already went into, offered while typing one. */
-  productionBins: string[];
   onChanged: () => void;
 }) {
   return (
@@ -37,7 +37,7 @@ export function WeighingCard({ receipt, canEdit, productionBins, onChanged }: {
             saved and a new row opens for the next pallet.
           </p>
         )}
-        <PalletTable receipt={receipt} editable={canEdit} productionBins={productionBins} onChanged={onChanged} />
+        <PalletTable receipt={receipt} editable={canEdit} onChanged={onChanged} />
       </Part>
       <Part n={2} title="Empty pallets, dust and voids">
         {receipt.finalWeight ? <SavedFinal receipt={receipt} /> : <LoadDayEnds receipt={receipt} />}
@@ -73,7 +73,7 @@ function Th({ label, sub, className = "" }: { label: string; sub?: string; class
   );
 }
 
-function PalletTable({ receipt, editable, productionBins, onChanged }: { receipt: RcnReceipt; editable: boolean; productionBins: string[]; onChanged: () => void }) {
+function PalletTable({ receipt, editable, onChanged }: { receipt: RcnReceipt; editable: boolean; onChanged: () => void }) {
   const [editingId, setEditingId] = useState<number | null>(null);
   const last = receipt.pallets.at(-1);
 
@@ -83,7 +83,6 @@ function PalletTable({ receipt, editable, productionBins, onChanged }: { receipt
     <div className="rounded-xl border border-warmstone-200 bg-white overflow-x-auto">
       {/* The tally sheet's Online columns: Pallet No, Gross Weight, No of Bags, Bags Weight, Bin No (the production bin). Bags
           Weight is typed (user, 1 Dec 2026), no longer the sheet's bags × 0.65; a pallet weighed before then keeps that. */}
-      <datalist id={`production-bins-${receipt.id}`}>{productionBins.map((b) => <option key={b} value={b} />)}</datalist>
       <table className="w-full text-[13px]">
         <thead className="bg-warmstone-50 text-[12px] text-warmstone-600">
           <tr>
@@ -98,7 +97,7 @@ function PalletTable({ receipt, editable, productionBins, onChanged }: { receipt
         <tbody>
           {receipt.pallets.map((p) =>
             editingId === p.id ? (
-              <PalletRow key={p.id} label={String(p.no)} binsList={`production-bins-${receipt.id}`} initial={{ ...p, bagsKg: p.bagsKg || String(palletBagsKg(p)) }} submitLabel="Save pallet" onCancel={() => setEditingId(null)} save={(v) => api.updateRcnPallet(p.id, v)} onSaved={() => { setEditingId(null); onChanged(); }} />
+              <PalletRow key={p.id} label={String(p.no)} initial={{ ...p, bagsKg: p.bagsKg || String(palletBagsKg(p)) }} submitLabel="Save pallet" onCancel={() => setEditingId(null)} save={(v) => api.updateRcnPallet(p.id, v)} onSaved={() => { setEditingId(null); onChanged(); }} />
             ) : (
               <tr key={p.id} className="border-t border-warmstone-100">
                 <td className="px-3 py-2 text-warmstone-500 tabular-nums">{p.no}</td>
@@ -122,7 +121,6 @@ function PalletTable({ receipt, editable, productionBins, onChanged }: { receipt
               key={receipt.pallets.length}
               label={String(receipt.pallets.length + 1)}
               isNew
-              binsList={`production-bins-${receipt.id}`}
               // Most pallets carry 30 bags into the same factory bin as the one before, so both carry over.
               initial={{ grossKg: "", bags: last?.bags ?? "30", bagsKg: "", factoryBin: last?.factoryBin ?? "" }}
               submitLabel="Add pallet"
@@ -141,12 +139,10 @@ function PalletTable({ receipt, editable, productionBins, onChanged }: { receipt
  * One pallet's inputs as a table row; Enter saves, as on the scale you type the next one right away. Each value is checked as
  * it is typed (contract palletProblems): amber warns and still saves, red can't be right and holds the row back.
  */
-function PalletRow({ label, isNew, binsList, initial, submitLabel, autoFocus, save, onSaved, onCancel }: {
+function PalletRow({ label, isNew, initial, submitLabel, autoFocus, save, onSaved, onCancel }: {
   label: string;
   /** The empty row at the bottom: the next pallet, not yet saved. */
   isNew?: boolean;
-  /** The datalist of production bins to offer. */
-  binsList: string;
   initial: RcnPalletInput;
   submitLabel: string;
   autoFocus?: boolean;
@@ -196,7 +192,8 @@ function PalletRow({ label, isNew, binsList, initial, submitLabel, autoFocus, sa
         {cell("grossKg", <input form={formId} autoFocus={autoFocus} inputMode="decimal" className={cellInput} value={v.grossKg ?? ""} onChange={set("grossKg")} placeholder="e.g. 2308.9" aria-label={`Pallet ${label}: gross weight (kg)`} />)}
         {cell("bags", <input form={formId} inputMode="numeric" className={cellInput} value={v.bags ?? ""} onChange={set("bags")} aria-label={`Pallet ${label}: no of bags`} />)}
         {cell("bagsKg", <input form={formId} inputMode="decimal" className={cellInput} value={v.bagsKg ?? ""} onChange={set("bagsKg")} placeholder="e.g. 19.5 (all bags)" aria-label={`Pallet ${label}: total bags weight (kg)`} />)}
-        {cell("factoryBin", <input form={formId} list={binsList} className={cellInput} value={v.factoryBin ?? ""} onChange={set("factoryBin")} placeholder="e.g. ANA-10" aria-label={`Pallet ${label}: production bin`} />)}
+        {/* Picked from the factory's list, or added to it here (8 Dec 2026): only production weighs, and may add a bin. */}
+        {cell("factoryBin", <div className="min-w-40"><ProductionBinSelect id={`${formId}-bin`} canAdd value={v.factoryBin ?? ""} onChange={(code) => setV((p) => ({ ...p, factoryBin: code }))} aria-label={`Pallet ${label}: production bin`} /></div>)}
         <td className="px-3 py-2 text-right whitespace-nowrap align-top">
           {onCancel && <span className="mr-2"><Button variant="secondary" onClick={onCancel}>Cancel</Button></span>}
           <Button type="submit" form={formId} disabled={saving}>{submitLabel}</Button>

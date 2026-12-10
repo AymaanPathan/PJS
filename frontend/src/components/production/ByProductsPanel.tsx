@@ -1,31 +1,43 @@
 import { useState, type FormEvent } from "react";
-import { formatKg } from "./batchUi";
 import type { LotPermissions } from "./LotEntries";
-import { StepCard } from "./StepCard";
+import { Card, CardTitle } from "../ui/Card";
 import { Button } from "../ui/Button";
 import { DataTable, type Column } from "../ui/DataTable";
 import { DateInput } from "../ui/DateInput";
-import { Field, Input, Select, inputClass } from "../ui/Input";
+import { Field, Input, inputClass } from "../ui/Input";
+import { SearchSelect } from "../ui/SearchSelect";
 import { Modal } from "../ui/Modal";
 import { Pill } from "../ui/Pill";
 import { api, ApiError } from "../../repository/api";
-import { STREAMS, TRUCK_STATUS_LABELS, boilerError, streamLabel, truckError, truckNetKg, type StoreBalance } from "@anagroci/contract/domain/byProducts";
+import { TRUCK_STATUS_LABELS, boilerError, categoryOf, streamLabel, truckCloses, truckError, truckNetKg, truckProblems, type Stream, type TruckField } from "@anagroci/contract/domain/byProducts";
 import { formatDate, todayIso } from "@anagroci/contract/domain/dateFormat";
 import { MoneyInput } from "../MoneyInput";
-import type { BatchLots, BoilerInput, BoilerReadingView, TruckInput, TruckView } from "@anagroci/contract/types/lots";
+import type { ByProductsView, BoilerInput, BoilerReadingView, TruckInput, TruckView } from "@anagroci/contract/types/lots";
 import { PRODUCTION_PAGE_SIZE, dateCol, inDetails, kgCol, numCol, statusCol, textCol } from "./columns";
 import { IconButton } from "../ui/IconButton";
+import { CalculatedBadge } from "../ui/CalculatedInput";
 
 /**
- * The doc's "By-products & dispatch": what each store holds, one truck form with the stream picked from a list, and the
- * boiler. The stores belong to the factory, not to this batch.
+ * The trucks taking some by-products out, and the boiler with shell: the factory's, not a run's. One truck form, the same
+ * gate procedure everywhere. All of them are on the Auxiliary activities page (8 Dec 2026, user: side activities "not binded
+ * with the flow"; shell, shell dust and the boiler moved there on 9 Dec). Only the trucks are tracked: no store, no opening
+ * or closing stock (9 Dec 2026, user: "just display truck table").
  */
-export function ByProductsPanel({ n, data, can, onChanged }: { n: number; data: BatchLots; can: LotPermissions; onChanged: () => void }) {
+export function ByProducts({ streams, boiler, data, can, onChanged }: {
+  streams: readonly Stream[];
+  /** Shell's own: the boiler burns it. */
+  boiler?: boolean;
+  data: ByProductsView;
+  can: LotPermissions;
+  onChanged: () => void;
+}) {
   const [truck, setTruck] = useState<TruckView | "new" | null>(null);
   const [burning, setBurning] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const atGate = data.trucks.filter((t) => t.status !== "closed").length;
-  const shell = data.stores.find((s) => s.stream === "shell")!;
+  const trucks = data.trucks.filter((t) => streams.includes(t.stream));
+  const what = streams.map((s) => streamLabel(s).toLowerCase()).join(", ").replace(/, ([^,]*)$/, " or $1");
+  // One product: the button names it. Several (file 14's categories, one register): the category is picked in the form.
+  const addLabel = streams.length === 1 ? `Record a truck taking ${what} away` : "Record a truck";
 
   async function removeTruck(t: TruckView) {
     if (!window.confirm(`Remove truck ${t.truckNo}?`)) return;
@@ -49,21 +61,16 @@ export function ByProductsPanel({ n, data, can, onChanged }: { n: number; data: 
     }
   }
 
-  const storeColumns: Column<StoreBalance>[] = [
-    textCol("Store", (s) => streamLabel(s.stream), { strong: true }),
-    kgCol("Produced", (s) => s.producedKg),
-    kgCol("Left by truck", (s) => s.dispatchedKg),
-    kgCol("Burned in the boiler", (s) => (s.stream === "shell" ? s.burnedKg : null)),
-    kgCol("In the store", (s) => s.stockKg, { strong: true }),
-  ];
-
   const truckColumns: Column<TruckView>[] = [
     dateCol("Date", (t) => t.date),
     textCol("Truck", (t) => t.truckNo, { strong: true }),
-    textCol("Taking", (t) => streamLabel(t.stream)),
-    kgCol("Net", (t) => t.netKg),
-    inDetails(textCol("Buyer", (t) => t.buyer, { wrap: true })),
-    inDetails(textCol("Gate pass", (t) => t.gatePassNo)),
+    ...(streams.length > 1 ? [textCol<TruckView>("Category", (t) => categoryOf(t.stream))] : []),
+    // The weighbridge columns of the client's trackers: gross, tare, then the net worked out from them.
+    kgCol("Loaded (gross)", (t) => (t.grossKg ? Number(t.grossKg) : null)),
+    kgCol("Empty (tare)", (t) => (t.tareKg ? Number(t.tareKg) : null)),
+    kgCol("Net weight", (t) => t.netKg, { strong: true }),
+    textCol("Vendor", (t) => t.buyer, { wrap: true }),
+    inDetails(textCol("Weighbridge slip", (t) => t.slipNo)),
     statusCol("Status", (t) => TRUCK_STATUS_LABELS[t.status], (t) => <Pill tone={t.status === "closed" ? "entry" : "decision"} label={TRUCK_STATUS_LABELS[t.status]} />),
     ...(can.canFloor ? [{
       label: "", align: "right" as const, nowrap: true,
@@ -78,7 +85,7 @@ export function ByProductsPanel({ n, data, can, onChanged }: { n: number; data: 
 
   const boilerColumns: Column<BoilerReadingView>[] = [
     dateCol("Date", (b) => b.date),
-    kgCol("Shell burned", (b) => Number(b.shellKg)),
+    kgCol("Shell consumed", (b) => Number(b.shellKg)),
     numCol("Running hours", (b) => (b.runningHours ? Number(b.runningHours) : null)),
     ...(can.canFloor ? [{
       label: "", align: "right" as const, nowrap: true,
@@ -89,54 +96,73 @@ export function ByProductsPanel({ n, data, can, onChanged }: { n: number; data: 
   ];
 
   return (
-    <StepCard n={n} title="By-products and trucks" status={`${formatKg(shell.stockKg)} in the shell silo${atGate ? ` · ${atGate} truck${atGate === 1 ? "" : "s"} still at the gate` : ""}`} active={false} done={false}>
-      <div className="space-y-5">
-        <div>
-          <p className="text-[13px] text-warmstone-800 mb-3">What each store holds, for the whole factory. A store goes down when a truck leaves with its gate pass, or when shell is burned.</p>
-          <DataTable pageSize={PRODUCTION_PAGE_SIZE} columns={storeColumns} rows={data.stores} keyFn={(s) => s.stream} />
+    <div className="space-y-5">
+      <div className="space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h4 className="text-[13px] font-bold text-warmstone-900">Trucks</h4>
+          {can.canFloor && <Button icon="add" onClick={() => setTruck("new")}>{addLabel}</Button>}
         </div>
-        <div className="space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <h4 className="text-[13px] font-bold text-warmstone-900">Trucks</h4>
-            {can.canFloor && <Button icon="add" onClick={() => setTruck("new")}>A truck is at the gate</Button>}
-          </div>
-          {data.trucks.length > 0 && <DataTable pageSize={PRODUCTION_PAGE_SIZE} columns={truckColumns} rows={data.trucks} keyFn={(t) => String(t.id)} details={{ title: (t) => `Truck ${t.truckNo}` }} />}
-        </div>
+        {trucks.length > 0
+          ? <DataTable pageSize={PRODUCTION_PAGE_SIZE} columns={truckColumns} rows={trucks} keyFn={(t) => String(t.id)} details={{ title: (t) => `Truck ${t.truckNo}` }} />
+          : <p className="text-[13px] text-warmstone-500">No truck has taken {what} yet.</p>}
+      </div>
+      {boiler && (
         <div className="space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <h4 className="text-[13px] font-bold text-warmstone-900">Boiler</h4>
-            {can.canFloor && <Button variant="secondary" icon="add" onClick={() => setBurning(true)}>Record shell burned</Button>}
+            {can.canFloor && <Button variant="secondary" icon="add" onClick={() => setBurning(true)}>Record shell consumed</Button>}
           </div>
           {data.boiler.length > 0 && <DataTable pageSize={PRODUCTION_PAGE_SIZE} columns={boilerColumns} rows={data.boiler} keyFn={(b) => String(b.id)} />}
         </div>
-        {error && <p role="alert" className="text-[12px] text-danger-700">{error}</p>}
-      </div>
+      )}
+      {error && <p role="alert" className="text-[12px] text-danger-700">{error}</p>}
       {truck && (
-        <Modal wide title={truck === "new" ? "A truck at the gate" : `Truck ${truck.truckNo}`} onClose={() => setTruck(null)}>
-          <TruckForm truck={truck === "new" ? null : truck} stores={data.stores} onSaved={() => { setTruck(null); onChanged(); }} />
+        <Modal wide title={truck === "new" ? addLabel : `Truck ${truck.truckNo}`} onClose={() => setTruck(null)}>
+          <TruckForm truck={truck === "new" ? null : truck} streams={streams} onSaved={() => { setTruck(null); onChanged(); }} />
         </Modal>
       )}
       {burning && (
-        <Modal title="Shell burned in the boiler" onClose={() => setBurning(false)}>
-          <BoilerForm shellStockKg={shell.stockKg} onSaved={() => { setBurning(false); onChanged(); }} />
+        <Modal title="Shell consumed by the boiler" onClose={() => setBurning(false)}>
+          <BoilerForm onSaved={() => { setBurning(false); onChanged(); }} />
         </Modal>
       )}
-    </StepCard>
+    </div>
   );
 }
 
-function TruckForm({ truck, stores, onSaved }: { truck: TruckView | null; stores: StoreBalance[]; onSaved: () => void }) {
-  const [v, setV] = useState<TruckInput>(truck ?? { date: todayIso(), documentsChecked: false });
+/** A by-product's own card: a title, what it is, then its trucks. */
+export function ByProductsCard({ title, hint, ...rest }: { title: string; hint: string } & Parameters<typeof ByProducts>[0]) {
+  return (
+    <Card>
+      <div className="px-5 pt-4 pb-3 border-b border-warmstone-100">
+        <CardTitle>{title}</CardTitle>
+        <p className="text-[12px] text-warmstone-500 mt-0.5">{hint}</p>
+      </div>
+      <div className="px-5 pt-4 pb-5"><ByProducts {...rest} /></div>
+    </Card>
+  );
+}
+
+function TruckForm({ truck, streams, onSaved }: { truck: TruckView | null; streams: readonly Stream[]; onSaved: () => void }) {
+  // A stage with one by-product names it already.
+  const [v, setV] = useState<TruckInput>(truck ?? { date: todayIso(), documentsChecked: false, ...(streams.length === 1 ? { stream: streams[0] } : {}) });
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const set = (key: keyof TruckInput) => (e: { target: { value: string } }) => setV((p) => ({ ...p, [key]: e.target.value }));
-  const stock = stores.find((s) => s.stream === v.stream)?.stockKg ?? 0;
   const net = truckNetKg(v);
-  const closing = Boolean((v.gatePassNo ?? "").trim());
+  const closing = truckCloses(v);
+  const today = todayIso();
+  const problems = truckProblems(v, today);
+  const [tried, setTried] = useState(false);
+  // A field's problem shows once something is typed in it, or after a save was tried.
+  const shown = (k: TruckField) => (tried || String(v[k] ?? "").trim() ? problems[k] : undefined);
 
   async function submit(e: FormEvent) {
     e.preventDefault();
-    const problem = truckError(v, stock);
+    setTried(true);
+    const hard = Object.values(problems).find((p) => p && !p.soft);
+    if (hard) return setError(hard.message);
+    const problem = truckError(v);
     if (problem) return setError(problem);
     setSaving(true);
     setError(null);
@@ -152,16 +178,20 @@ function TruckForm({ truck, stores, onSaved }: { truck: TruckView | null; stores
 
   return (
     <form onSubmit={submit} className="space-y-4">
-      <p className="text-[13px] text-warmstone-800">Save as the truck moves: first at the gate, then weighed empty, then loaded. The gate pass closes it.</p>
+      <p className="text-[13px] text-warmstone-800">Save as the truck moves: first at the gate, then each weighing. With both weights and the vendor, the truck is closed.</p>
       <div className="grid sm:grid-cols-2 gap-3">
-        <Field label="What is the truck taking?" hint={v.stream ? `The store holds ${formatKg(stock)}.` : undefined}>
-          <Select value={v.stream ?? ""} onChange={set("stream")} disabled={Boolean(truck)}>
-            <option value="">Choose…</option>
-            {STREAMS.map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}
-          </Select>
-        </Field>
-        <Field label="Date"><DateInput value={v.date ?? ""} onChange={(d) => setV((p) => ({ ...p, date: d }))} className={inputClass} /></Field>
-        <Field label="Truck number"><Input value={v.truckNo ?? ""} onChange={set("truckNo")} /></Field>
+        {streams.length > 1 && (
+          // The client's own Category words (file 14: "Calibration Dust", not the app's "Dust & voids"; 9 Dec 2026, user).
+          <Field label="Category">
+            <SearchSelect
+              id="truck-category" value={v.stream ?? ""} clearable={false} disabled={Boolean(truck)} aria-label="Category" placeholder="Choose the category…"
+              options={streams.map((k) => ({ value: k, label: categoryOf(k) }))}
+              onChange={(stream) => setV((p) => ({ ...p, stream: stream as Stream }))}
+            />
+          </Field>
+        )}
+        <Field label="Date" problem={shown("date")}><DateInput value={v.date ?? ""} max={today} onChange={(d) => setV((p) => ({ ...p, date: d }))} className={inputClass} /></Field>
+        <Field label="Truck number" hint="Like 827KT01 or AA459KL03" problem={shown("truckNo")}><Input value={v.truckNo ?? ""} onChange={set("truckNo")} /></Field>
         <Field label="Driver (optional)"><Input value={v.driver ?? ""} onChange={set("driver")} /></Field>
       </div>
       <label className="flex items-center gap-2 text-[13px] font-semibold text-warmstone-900 cursor-pointer">
@@ -170,18 +200,19 @@ function TruckForm({ truck, stores, onSaved }: { truck: TruckView | null; stores
       </label>
       <fieldset disabled={!v.documentsChecked} className={v.documentsChecked ? "" : "opacity-50"}>
         <legend className="block text-[13px] font-bold text-warmstone-900 mb-3">Weighbridge{v.documentsChecked ? "" : " · opens after the documents are checked"}</legend>
-        <div className="grid sm:grid-cols-3 gap-3">
-          <Field label="Empty, tare (kg)"><Input numeric value={v.tareKg ?? ""} onChange={set("tareKg")} /></Field>
-          <Field label="Loaded, gross (kg)"><Input numeric value={v.grossKg ?? ""} onChange={set("grossKg")} /></Field>
-          <Field label="Weighbridge slip"><Input value={v.slipNo ?? ""} onChange={set("slipNo")} /></Field>
+        <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-3">
+          <Field label="Loaded, gross (kg)" problem={shown("grossKg")}><Input numeric value={v.grossKg ?? ""} onChange={set("grossKg")} /></Field>
+          <Field label="Empty, tare (kg)" problem={shown("tareKg")}><Input numeric value={v.tareKg ?? ""} onChange={set("tareKg")} /></Field>
+          {/* Worked out, never typed: the trackers' NET WEIGHT (KGS) is gross − tare on every row. */}
+          <Field label={<span className="flex items-center justify-between gap-2"><span>Net weight (kg)</span><CalculatedBadge typed={false} /></span>} hint="Loaded − empty">
+            <Input numeric readOnly tabIndex={-1} value={net !== null && net > 0 ? String(net) : ""} placeholder="Calculated automatically" />
+          </Field>
+          <Field label="Weighbridge slip" problem={shown("slipNo")}><Input inputMode="numeric" value={v.slipNo ?? ""} onChange={set("slipNo")} /></Field>
         </div>
-        {net !== null && <p className={`mt-2 text-[13px] tabular-nums ${net > stock || net <= 0 ? "text-danger-700" : "text-warmstone-800"}`}>Net = gross − tare = <b>{formatKg(net)}</b>{net > stock ? ` · more than the ${formatKg(stock)} in the store` : ""}</p>}
       </fieldset>
       <div className="grid sm:grid-cols-2 gap-3">
-        <Field label="Buyer or vendor"><Input value={v.buyer ?? ""} onChange={set("buyer")} /></Field>
-        <Field label="Category (optional)"><Input value={v.category ?? ""} onChange={set("category")} /></Field>
-        <Field label="Price (optional)"><MoneyInput value={v.price ?? ""} onChange={(price) => setV((f) => ({ ...f, price }))} /></Field>
-        <Field label="Gate pass / Sortie no" hint="Filling this in closes the truck: its net weight leaves the store."><Input value={v.gatePassNo ?? ""} onChange={set("gatePassNo")} /></Field>
+        <Field label="Buyer or vendor" hint="With both weights in, this closes the truck."><Input value={v.buyer ?? ""} onChange={set("buyer")} /></Field>
+        <Field label="Price of the truck (optional)" problem={shown("price")}><MoneyInput value={v.price ?? ""} onChange={(price) => setV((f) => ({ ...f, price }))} /></Field>
       </div>
       {error && <p role="alert" className="text-[12px] text-danger-700">{error}</p>}
       <div className="flex justify-end">
@@ -191,14 +222,14 @@ function TruckForm({ truck, stores, onSaved }: { truck: TruckView | null; stores
   );
 }
 
-function BoilerForm({ shellStockKg, onSaved }: { shellStockKg: number; onSaved: () => void }) {
+function BoilerForm({ onSaved }: { onSaved: () => void }) {
   const [v, setV] = useState<BoilerInput>({ date: todayIso() });
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   async function submit(e: FormEvent) {
     e.preventDefault();
-    const problem = boilerError(v, shellStockKg);
+    const problem = boilerError(v);
     if (problem) return setError(problem);
     setSaving(true);
     setError(null);
@@ -213,8 +244,9 @@ function BoilerForm({ shellStockKg, onSaved }: { shellStockKg: number; onSaved: 
 
   return (
     <form onSubmit={submit} className="space-y-4">
-      <Field label="Date"><DateInput value={v.date ?? ""} onChange={(d) => setV((p) => ({ ...p, date: d }))} className={inputClass} /></Field>
-      <Field label="Shell burned (kg)" hint={`The shell silo holds ${formatKg(shellStockKg)}.`}><Input numeric value={v.shellKg ?? ""} onChange={(e) => setV((p) => ({ ...p, shellKg: e.target.value }))} /></Field>
+      <Field label="Date"><DateInput value={v.date ?? ""} max={todayIso()} onChange={(d) => setV((p) => ({ ...p, date: d }))} className={inputClass} /></Field>
+      {/* The client's word (file 15 "Boiler Consumption", QTY Consumed), 9 Dec 2026, user. */}
+      <Field label="Shell consumed by the boiler (kg)"><Input numeric value={v.shellKg ?? ""} onChange={(e) => setV((p) => ({ ...p, shellKg: e.target.value }))} /></Field>
       <Field label="Running hours (optional)"><Input numeric value={v.runningHours ?? ""} onChange={(e) => setV((p) => ({ ...p, runningHours: e.target.value }))} /></Field>
       {error && <p role="alert" className="text-[12px] text-danger-700">{error}</p>}
       <div className="flex justify-end">

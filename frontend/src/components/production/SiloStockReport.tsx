@@ -1,13 +1,14 @@
 import { useState } from "react";
 import { DataTable, type Column } from "../ui/DataTable";
 import { StockScopeSelect, type StockScope } from "./StockScopeSelect";
-import { PRODUCTION_PAGE_SIZE, dateCol, grouped, inDetails, kgCol, textCol } from "./columns";
+import { PRODUCTION_PAGE_SIZE, dateCol, grouped, inDetails, kgCol, sentKgCol, textCol } from "./columns";
 import { useSiloStockReport } from "../../state/productionBatches";
 import { SILO_SIZES, type SiloStockLine } from "@anagroci/contract/domain/calibration";
 
 type Row = SiloStockLine & { n: number };
 
-const LINE_LABELS: Record<SiloStockLine["kind"], string> = { in: "Sized in", cook: "Cooked" };
+// Said as what happened to the silos (7 Dec 2026, user: "make the wording clear"; "Sized in" read as jargon).
+const LINE_LABELS: Record<SiloStockLine["kind"], string> = { in: "Into the silos", cook: "Out to cooking" };
 
 /**
  * The client's "5. Calibrated RCN Silos Stock report", as its columns read: a line for each lot of RCN sized into the
@@ -28,10 +29,11 @@ export function SiloStockReport({ runLines }: { runLines: SiloStockLine[] }) {
     grouped(textCol("Lot", (l) => l.lotCode ?? "-", { strong: true }), "Line"),
     grouped(textCol("Production bin", (l) => l.factoryBin ?? "-", { mono: true }), "Line"),
     grouped(kgCol("Opening", (l) => l.openingKg), "Stock"),
-    grouped(kgCol("Sized in", (l) => l.inKg, { zeroAsDash: true }), "Stock"),
-    ...SILO_SIZES.map((s) => grouped(kgCol(s.code, (l: Row) => l.sizes[s.key], { zeroAsDash: true }), "Cooked per size")),
-    grouped(kgCol("Cooked", (l) => l.cookedKg, { zeroAsDash: true }), "Cooked per size"),
-    grouped(kgCol("Adjusted qty", (l) => l.adjustedKg, { zeroAsDash: true }), "Cooked per size"),
+    // A send from a production bin before its day's net is known is in at its gross (8 Dec 2026), its net once known.
+    grouped(sentKgCol("Into the silos", (l) => l.inKg - l.pendingGrossKg, (l) => l.pendingGrossKg), "Stock"),
+    ...SILO_SIZES.map((s) => grouped(kgCol(s.code, (l: Row) => l.sizes[s.key], { zeroAsDash: true }), "Out to cooking, per size")),
+    grouped(kgCol("Out to cooking", (l) => l.cookedKg, { zeroAsDash: true }), "Out to cooking, per size"),
+    grouped(kgCol("Adjusted qty", (l) => l.adjustedKg, { zeroAsDash: true }), "Out to cooking, per size"),
     grouped(kgCol("Closing", (l) => l.closingKg, { strong: true }), "Stock"),
   ];
 

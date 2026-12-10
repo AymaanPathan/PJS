@@ -60,7 +60,7 @@ const primaryBtn =
   "inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-brand-700 hover:bg-brand-800 text-white text-[13px] font-bold transition-all shadow-sm disabled:opacity-50 disabled:pointer-events-none whitespace-nowrap";
 
 /** Saves a fetched file through a temporary link — the browser's own download, no new tab. */
-function saveFile(blob: Blob, filename: string) {
+export function saveFile(blob: Blob, filename: string) {
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;

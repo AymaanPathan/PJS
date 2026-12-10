@@ -1,9 +1,12 @@
 import { useState, type FormEvent, type ReactNode } from "react";
 import { formatKg } from "./batchUi";
 import { EntryList, type LotPermissions } from "./LotEntries";
+import { openEntries } from "./OpenEntries";
 import { NextStep } from "./NextStep";
 import { SiloStockReport } from "./SiloStockReport";
 import { CoolingSilos } from "./CoolingSilos";
+import { CookingFiles } from "./CookerLogUpload";
+import { CookerBoard } from "./CookerBoard";
 import { SiloTiles } from "./SiloTiles";
 import { Button } from "../ui/Button";
 import { DataTable, type Column } from "../ui/DataTable";
@@ -20,14 +23,14 @@ import { StepMark, type StepState } from "../ui/StepNav";
 import { api, ApiError } from "../../repository/api";
 import { SILO_SIZES } from "@anagroci/contract/domain/calibration";
 import {
-  COOLING_HOURS, LOT_STATUS_LABELS, coolingError, hoursBetween, lotBags, nextCookingStep, nextLotCode, startLotError, type LotStatus,
+  COOLING_HOURS, LOT_STATUS_LABELS, canShell, coolingError, hoursBetween, nextCookingStep, nextLotCode, startLotError, type LotStatus,
 } from "@anagroci/contract/domain/cooking";
 import { formatDate, todayIso } from "@anagroci/contract/domain/dateFormat";
 import type { BatchCalibration } from "@anagroci/contract/types/calibration";
 import type { BatchLots, LotEntryView, LotView } from "@anagroci/contract/types/lots";
 import { PRODUCTION_PAGE_SIZE, dateCol, kgCol, numCol, statusCol, textCol } from "./columns";
 
-const STATUS_TONE: Record<LotStatus, string> = { cooking: "decision", cooling: "decision", ready: "entry", shelled: "term", colour_sorted: "term" };
+const STATUS_TONE: Record<LotStatus, string> = { cooking: "decision", cooling: "decision", ready: "entry", shelled: "term", colour_sorted: "term", dried: "term" };
 export const LotStatusPill = ({ status }: { status: LotStatus }) => <Pill tone={STATUS_TONE[status]} label={LOT_STATUS_LABELS[status]} />;
 
 /** The Lot this person should be looking at: the oldest with something left to do in this phase, or else the newest. */
@@ -70,7 +73,7 @@ export function CookingSection({ batchCode, data, calibration, can, onChanged, o
   const inSilosKg = calibration.silos.stockKg;
   // Usually one Lot cooks at a time (file 17: 45 Lots on 45 days); not enforced (user, 5 Dec 2026).
   const stillCooking = data.lots.filter((l) => l.coolingAt === null);
-  const ready = lot !== null && (lot.status === "ready" || lot.status === "shelled" || lot.status === "colour_sorted");
+  const ready = lot !== null && canShell(lot.status);
 
   const nextText =
     data.lots.length === 0
@@ -104,11 +107,12 @@ export function CookingSection({ batchCode, data, calibration, can, onChanged, o
               {data.lots.length === 0 ? "One Lot is one day's cooking." : `${data.lots.length} Lot${data.lots.length === 1 ? "" : "s"} · ${formatKg(data.lots.reduce((n, l) => n + l.totalKg, 0))} cooked · ${formatKg(inSilosKg)} left in the silos`}
             </p>
           </div>
+          <CookingFiles batchCode={batchCode} canUpload={can.canFloor} onChanged={onChanged} />
           {data.lots.length > 0 && startButton}
         </div>
         <div className="px-5 pt-4 pb-5">
           {data.lots.length === 0
-            ? <EmptyState title="No Lot yet" hint="A Lot is one day's cooking. Start it with its date, number and the production bin being cooked; its kg add up from the cooker loads." action={startButton || undefined} />
+            ? <EmptyState title="No Lot yet" hint="A Lot is one day's cooking. Start it with its date, number and the production bin being cooked; its kg add up from the cooker loads. Or upload the floor's cooker log (file 17): its Lots start by themselves." action={startButton || undefined} />
             : (
               <>
                 <DataTable pageSize={PRODUCTION_PAGE_SIZE} columns={lotColumns} rows={[...data.lots].reverse()} keyFn={(l) => l.code} onRowClick={(l) => setPickedCode(l.code)} selectedKey={lot?.code ?? null} />
@@ -128,7 +132,7 @@ export function CookingSection({ batchCode, data, calibration, can, onChanged, o
         <div className="px-5 pt-4 pb-3 border-b border-warmstone-100">
           <CardTitle>Silo stock</CardTitle>
           <p className="text-[12px] text-warmstone-500 mt-0.5">
-            The Calibrated RCN Silos Stock report, newest line first: a line for each lot sized into the silos and each Lot cooked. Closing = opening + sized in − cooked − adjusted qty; each line opens on the closing before it.
+            How much RCN is in the size silos, newest line first. Each line is one movement: calibrated RCN going into the silos, or a Lot taken out to cooking. Closing = opening + into the silos − out to cooking − adjusted qty, as in the client's Calibrated RCN Silos Stock report.
           </p>
         </div>
         <div className="px-5 pt-4 pb-5"><SiloStockReport runLines={calibration.siloLines} /></div>
@@ -164,15 +168,17 @@ function Stage({ n, state, title, sub, last, children }: { n: number; state: Ste
 }
 
 /**
- * One Lot, start to finish, on one page: its header and figures, then its journey as a timeline (cook, cool, check,
- * and its waste water beside them), every stage open so nothing hides behind a click (user, 5 Dec 2026).
+ * One Lot, start to finish, on one page: its header and figures, then its journey as a timeline (cook, cool, check),
+ * every stage open so nothing hides behind a click (user, 5 Dec 2026). Its waste water step went (7 Dec 2026): no client file has it.
  */
 function LotJourney({ lot, data, can, stillCooking, onChanged }: { lot: LotView; data: BatchLots; can: LotPermissions; stillCooking: LotView[]; onChanged: () => void }) {
   const next = stepOf(lot, can);
   const loads = cookerLoads(lot);
   const cooled = lot.coolingAt !== null;
   const left = restLeft(lot);
-  const waterKg = lot.entries.filter((e) => e.kind === "waste_water").reduce((n, e) => n + (Number(e.values.kg) || 0), 0);
+  // Cookers are the factory's, not the Lot's: what is in them comes from every Lot of the run.
+  const runLoads = data.lots.flatMap((l) => l.entries);
+  const lotChoices = stillCooking.map((l) => ({ code: l.code, startValues: l.factoryBin ? { binNo: l.factoryBin } : undefined }));
 
   return (
     <Card highlight={next !== "none"}>
@@ -182,11 +188,12 @@ function LotJourney({ lot, data, can, stillCooking, onChanged }: { lot: LotView;
         <ol aria-label={`Steps of Lot ${lot.code}`} className="border-t border-warmstone-100 pt-5">
           <Stage n={1} title="Cook" state={cooled ? "done" : next === "cooker_log" || next === "cooling" ? "current" : "todo"}
             sub={cooled ? `${loads.length} cooker loads · cooking finished ${formatCoolingAt(lot.coolingAt!)}` : "Add a line for each cooker load as it is cooked (about 800 kg). The kg by silo above add up from them."}>
+            {!cooled && <div className="mb-4"><CookerBoard lot={lot} runLoads={runLoads} lots={lotChoices} canEdit={can.canFloor} onChanged={onChanged} /></div>}
             <EntryList
               kind="cooker_log" lot={lot} can={can} closed={cooled} choices={{ binNo: data.factoryBins }} hideHelp
               startValues={lot.factoryBin ? { binNo: lot.factoryBin } : undefined}
               // A load goes to a Lot still cooking: this one, unless another is chosen in the form.
-              lots={stillCooking.map((l) => ({ code: l.code, startValues: l.factoryBin ? { binNo: l.factoryBin } : undefined }))}
+              lots={lotChoices} runLoads={runLoads}
               onChanged={onChanged}
             />
             {loads.length > 0 && lot.runs[0] && (can.canFloor || lot.adjustedKg > 0) && <AdjustedQuantity runId={lot.runs[0].id} value={lot.runs[0].adjustedKg ?? ""} canEdit={can.canFloor && !cooled} onChanged={onChanged} />}
@@ -195,12 +202,9 @@ function LotJourney({ lot, data, can, stillCooking, onChanged }: { lot: LotView;
             sub={cooled ? `${silosText(lot)} · ${left! > 0 ? `${left!.toFixed(1)} h of ${COOLING_HOURS} h left` : `${COOLING_HOURS} h done`}` : loads.length ? `${silosText(lot)} so far. When the last cooker load is done, press Cooking finished: its ${COOLING_HOURS} hours start then.` : "Each cooker load goes into a cooling silo."}>
             {loads.length > 0 || cooled ? <CoolingStep lot={lot} canEdit={can.canFloor} onChanged={onChanged} /> : null}
           </Stage>
-          <Stage n={3} title="Check (QC-4)" state={lot.coolingCheck === "ok" ? "done" : lot.coolingCheck === "waiting" ? "waiting" : next === "qc4" ? "current" : cooled ? "todo" : "later"}
+          <Stage n={3} last title="Check (QC-4)" state={lot.coolingCheck === "ok" ? "done" : lot.coolingCheck === "waiting" ? "waiting" : next === "qc4" ? "current" : cooled ? "todo" : "later"}
             sub={lot.coolingCheck === "ok" ? "OK: ready for shelling" : lot.coolingCheck === "wait" ? "Wait: check again" : lot.coolingCheck === "waiting" ? "Waiting for approval" : cooled ? (left! > 0 ? `Moisture and temperature, after ${COOLING_HOURS} h in the cooling silos` : "Due now: moisture and temperature") : `Moisture and temperature, after ${COOLING_HOURS} h in the cooling silos.`}>
             {cooled ? <EntryList kind="qc4" lot={lot} can={can} hideHelp onChanged={onChanged} /> : null}
-          </Stage>
-          <Stage n={4} last title="Cooking waste water" state="todo" sub={waterKg ? `${formatKg(waterKg)} from this Lot · the tank and its trucks are in Shelling` : "Any time · the tank and its trucks are in Shelling"}>
-            <EntryList kind="waste_water" lot={lot} can={can} hideHelp onChanged={onChanged} />
           </Stage>
         </ol>
       </div>
@@ -284,7 +288,7 @@ function LotFigures({ lot, loads, left }: { lot: LotView; loads: number; left: n
   return (
     <div className="space-y-4">
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        <StatBlock icon="scale" label="Cooked" value={formatKg(lot.totalKg)} sub={`${lotBags(lot.totalKg).toLocaleString("en-US", { maximumFractionDigits: 1 })} bags of 80 kg`} />
+        <StatBlock icon="scale" label="Cooked" value={formatKg(lot.totalKg)} />
         <StatBlock icon="local_fire_department" label="Cooker loads" value={loads.toLocaleString("en-US")} sub={loads ? `${lot.cookedSizes.length} size${lot.cookedSizes.length === 1 ? "" : "s"}` : "None yet"} />
         <StatBlock icon="ac_unit" label="Cooling silos" value={String(lot.coolingSilos.filter((c) => c.silo).length || (lot.coolingSilo ? 1 : 0))} sub={lot.coolingAt ? (left! > 0 ? `${left!.toFixed(1)} h of ${COOLING_HOURS} h left` : `${COOLING_HOURS} h done · since ${formatCoolingAt(lot.coolingAt)}`) : "Cooking not finished yet"} />
         {lot.adjustedKg > 0 && <StatBlock icon="tune" label="Adjusted quantity" value={formatKg(lot.adjustedKg)} sub="Cooled and shelled with the rest" />}
@@ -430,7 +434,9 @@ function StartLotForm({ batchCode, data, calibration, onSaved }: { batchCode: st
           <Input value={code} onChange={(e) => setTypedCode(e.target.value)} />
         </Field>
       </div>
-      <BinChoice id="start-lot-bin" value={factoryBin} bins={data.factoryBins} onChange={setFactoryBin} />
+      <div className="grid sm:grid-cols-2 gap-3">
+        <BinChoice id="start-lot-bin" value={factoryBin} bins={data.factoryBins} onChange={setFactoryBin} />
+      </div>
       <p className="text-[12px] text-warmstone-500">The kg of each silo are not typed here: they add up from its cooker loads, added once it is started. This run has {formatKg(stock)} in the silos.</p>
       {error && <p role="alert" className="text-[12px] text-danger-700">{error}</p>}
       <div className="flex justify-end">
@@ -468,6 +474,8 @@ function CoolingStep({ lot, canEdit, onChanged }: { lot: LotView; canEdit: boole
     );
   }
 
+  const stillCooking = openEntries(lot, "cooker_log").length;
+
   async function submit(e: FormEvent) {
     e.preventDefault();
     const problem = coolingError({ date, time });
@@ -492,6 +500,7 @@ function CoolingStep({ lot, canEdit, onChanged }: { lot: LotView; canEdit: boole
         <Field label="Date cooking finished"><DateInput value={date} onChange={setDate} className={inputClass} /></Field>
         <Field label="Time" hint={`When the last load went into its cooling silo. The ${COOLING_HOURS} h clock starts here.`}><Input type="time" value={time} onChange={(e) => setTime(e.target.value)} /></Field>
       </div>
+      {stillCooking > 0 && <p role="status" className="text-[12px] text-ambernut-700">{stillCooking === 1 ? "1 load is" : `${stillCooking} loads are`} still in the cookers, with no Stop yet. Stop {stillCooking === 1 ? "it" : "them"} in the cooker log when {stillCooking === 1 ? "it comes" : "they come"} out.</p>}
       {error && <p role="alert" className="text-[12px] text-danger-700">{error}</p>}
       <div className="flex justify-end gap-2">
         {correcting && <Button variant="secondary" onClick={() => setCorrecting(false)}>Cancel</Button>}

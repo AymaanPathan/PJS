@@ -59,7 +59,6 @@ export function RcnReceiptPage() {
   // Under each step, whose it is and where it stands; its mark says the same at a glance.
   const steps: StepItem<LoadStepId>[] = LOAD_STEPS.map((s) => ({ id: s.id, label: s.label, state: statuses[s.id].state, sub: `${s.team} · ${statuses[s.id].label}` }));
   const waits = LOAD_STEPS.filter((s) => statuses[s.id].waitsOn).map((s) => ({ step: s.label, who: statuses[s.id].waitsOn! }));
-  const productionBins = [...new Set(receipts.rows.flatMap((r) => r.pallets.map((p) => p.factoryBin)).filter(Boolean))].sort();
   const runHref = `/production/runs/${encodeURIComponent(code)}?stage=intake`;
 
   return (
@@ -131,18 +130,10 @@ export function RcnReceiptPage() {
           </div>
           <div className="p-5">
             {step === "receipt" && <RegisterRow receipt={receipt} runHref={runHref} canEdit={can.canReceive} onChanged={onChanged} />}
-            {step === "issue" && (
-              <div className="space-y-6">
-                <RcnIssueCard receipt={receipt} canEdit={can.canReceive} onChanged={onChanged} />
-                {/* The sheet's quality columns: the QFS Officer's check at issue, asked for and approved like the one at intake. */}
-                <section className="space-y-3 border-t border-warmstone-100 pt-5">
-                  <h3 className="text-[13px] font-bold text-warmstone-900">Quality check at issue</h3>
-                  <MoistureCard receipt={receipt} point="issue" canAsk={can.canReview} canEnter={can.canEnterMoisture} direct={perm.isAdmin} onChanged={onChanged} />
-                </section>
-              </div>
-            )}
+            {/* No QFS check at issue: the load's one quality check is the Quality check step (user, 8 Dec 2026). */}
+            {step === "issue" && <RcnIssueCard receipt={receipt} canEdit={can.canReceive} onChanged={onChanged} />}
             {step === "moisture" && <MoistureCard receipt={receipt} canAsk={can.canReview} canEnter={can.canEnterMoisture} direct={perm.isAdmin} onChanged={onChanged} />}
-            {step === "weighing" && <WeighingCard receipt={receipt} canEdit={can.canWeigh} productionBins={productionBins} onChanged={onChanged} />}
+            {step === "weighing" && <WeighingCard receipt={receipt} canEdit={can.canWeigh} onChanged={onChanged} />}
           </div>
         </Card>
       </div>

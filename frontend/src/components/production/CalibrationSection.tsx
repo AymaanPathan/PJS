@@ -61,12 +61,15 @@ export function CalibrationSection({ batch, receipts, calibration, can, onChange
 
 /** "Silo stock = calibrated in − cooked", for this production run only: each run's stock is its own. */
 function SiloStock({ calibration }: { calibration: BatchCalibration }) {
-  const { inKg, cookedKg, stockKg } = calibration.silos;
+  const { inKg, cookedKg, stockKg, pendingGrossKg } = calibration.silos;
   return (
     <div className="grid sm:grid-cols-3 gap-4">
       <StatBlock icon="input" label="Sent in" value={formatKg(inKg)} sub="from the production bins" />
       <StatBlock icon="outdoor_grill" label="Cooked" value={formatKg(cookedKg)} sub="this run's Lots" />
-      <StatBlock icon="move_down" label="In the silos now" value={formatKg(stockKg)} sub="sent in − cooked" tone={stockKg > 0 ? "success" : "default"} />
+      <StatBlock
+        icon="move_down" label="In the silos now" value={formatKg(stockKg)} tone={stockKg > 0 ? "success" : "default"}
+        sub={pendingGrossKg > 0 ? `of it ${formatKg(pendingGrossKg)} gross, net pending` : "sent in − cooked"}
+      />
     </div>
   );
 }

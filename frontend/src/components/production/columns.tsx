@@ -41,6 +41,27 @@ export function kgCol<T>(
   };
 }
 
+/**
+ * Kg sent on to the silos, of which some may be gross whose net isn't known yet (8 Dec 2026): that part says "gross · net
+ * pending" and the known net shows under it. Filters and sorts by the whole.
+ */
+export function sentKgCol<T>(label: string, netKg: (r: T) => number, grossKg: (r: T) => number, opts: { strong?: boolean } = {}): Column<T> {
+  return {
+    ...kgCol(label, (r) => netKg(r) + grossKg(r), { zeroAsDash: true, strong: opts.strong }),
+    render: (r) => {
+      const net = netKg(r);
+      const gross = grossKg(r);
+      if (gross <= 0) return net ? (opts.strong ? <b className="font-semibold">{formatKg(net)}</b> : formatKg(net)) : "-";
+      return (
+        <span className="inline-flex flex-col items-end">
+          <span>{formatKg(gross)} <span className="text-[11px] font-medium text-ambernut-700">gross · net pending</span></span>
+          {net > 0 && <span className="text-[11px] text-warmstone-500">+ {formatKg(net)} net</span>}
+        </span>
+      );
+    },
+  };
+}
+
 /** A plain number (bags, nut count, hours). Filters by a number range. */
 export function numCol<T>(label: string, get: Get<T, number | null | undefined>, opts: { digits?: number } = {}): Column<T> {
   return {

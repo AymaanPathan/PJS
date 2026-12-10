@@ -14,6 +14,8 @@ import { CalibrationSection } from "../../components/production/CalibrationSecti
 import { CookingSection } from "../../components/production/CookingSection";
 import { ShellingSection } from "../../components/production/ShellingSection";
 import { ColourSortSection } from "../../components/production/ColourSortSection";
+import { BormaSection } from "../../components/production/BormaSection";
+import { PeelingSection } from "../../components/production/PeelingSection";
 import { useBatch, useBatchCalibration, useBatchLots } from "../../state/productionBatches";
 import { useRcnReceipts } from "../../state/rcnReceipts";
 import { useProductionPermissions } from "../../state/AuthContext";
@@ -72,7 +74,9 @@ export function ProductionRunPage() {
   const entriesWaiting = lotList.flatMap((l) => l.entries).filter((e) => e.status === "submitted").length;
 
   // Stages overlap (loads keep arriving while earlier ones are cooked), so the run is "at" the furthest one reached.
-  const reached = lotList.some((l) => l.status === "colour_sorted" || l.entries.some((e) => e.kind === "qc7_before" || e.kind === "qc7_after")) ? 4
+  const reached = (lots.data?.peelingDays.length ?? 0) > 0 ? 6
+    : lotList.some((l) => l.status === "dried" || l.borma.trolleys > 0) ? 5
+    : lotList.some((l) => l.status === "colour_sorted" || l.entries.some((e) => e.kind === "qc7_before" || e.kind === "qc7_after")) ? 4
     : lotList.some((l) => l.status === "ready" || l.status === "shelled") ? 3 : lotList.length > 0 ? 2 : 1;
   const stateOf = (n: number, built: boolean): StepState => (!built ? "later" : n < reached ? "done" : n === reached ? "current" : "todo");
 
@@ -82,10 +86,10 @@ export function ProductionRunPage() {
     intake: loads.length === 0 ? "No load yet"
       : `${plural(loads.length, "load")}${inIntake ? ` · ${inIntake} in progress` : ""}${checksWaiting ? ` · ${plural(checksWaiting, "silo check")} to approve` : ""}`,
     cooking: lotList.length ? `${plural(lotList.length, "Lot")} cooked` : "No Lot yet",
-    shelling: `${lotList.filter((l) => l.status === "shelled" || l.status === "colour_sorted").length} of ${plural(lotList.length, "Lot")} shelled`,
-    colour_sort: `${lotList.filter((l) => l.status === "colour_sorted").length} sorted`,
-    borma: "Not built yet",
-    peeling: "Not built yet",
+    shelling: `${lotList.filter((l) => l.status === "shelled" || l.status === "colour_sorted" || l.status === "dried").length} of ${plural(lotList.length, "Lot")} shelled`,
+    colour_sort: `${lotList.filter((l) => l.status === "colour_sorted" || l.status === "dried").length} sorted`,
+    borma: `${lotList.filter((l) => l.status === "dried").length} dried`,
+    peeling: lots.data?.peelingDays.length ? plural(lots.data.peelingDays.length, "day") : "No day yet",
     packing: "Not built yet",
   };
   // The stages this person sees: the warehouse team only its Intake, the production team every one.
@@ -210,6 +214,8 @@ export function ProductionRunPage() {
             : loadingText(lots.error ?? calibration.error))}
           {view === "shelling" && (lots.data ? <ShellingSection data={lots.data} can={can} onChanged={onChanged} /> : loadingText(lots.error))}
           {view === "colour_sort" && (lots.data ? <ColourSortSection data={lots.data} can={can} onChanged={onChanged} /> : loadingText(lots.error))}
+          {view === "borma" && (lots.data ? <BormaSection data={lots.data} can={can} onChanged={onChanged} /> : loadingText(lots.error))}
+          {view === "peeling" && (lots.data ? <PeelingSection batchCode={run.code} data={lots.data} can={can} onChanged={onChanged} /> : loadingText(lots.error))}
           {stage && !stage.built && (
             <p className="rounded-2xl border border-dashed border-warmstone-300 bg-warmstone-50/60 px-5 py-4 text-[13px] text-warmstone-500">This stage is not built in the app yet.</p>
           )}
