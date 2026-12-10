@@ -97,6 +97,8 @@ export const NAV: NavSection[] = [
       { label: "Production runs", to: "/production/runs", icon: "precision_manufacturing", allow: (me) => canAccessProduction(me.role, me.warehouseType) },
       // The client's "3. RCN Stock Report" (4 Dec 2026): RCN in each production bin, worked out, nothing typed. The factory's team only.
       { label: "Production bin stock", to: "/production/bin-stock", icon: "inventory", allow: (me) => canAccessProduction(me.role, me.warehouseType) && canSeeFactory(me.role) },
+      // Dust & voids, cooking waste water, black rejection (8 Dec 2026): side activities, not steps of a run. The factory's team only.
+      { label: "Auxiliary activities", to: "/production/auxiliary", icon: "recycling", allow: (me) => canAccessProduction(me.role, me.warehouseType) && canSeeFactory(me.role) },
       // Who changed what in production (1 Dec 2026), as the warehouse's Logs: the Admin and the Production Incharge only.
       { label: "Logs", to: "/production/logs", icon: "history", allow: (me) => canAccessProduction(me.role, me.warehouseType) && canReadProductionLogs(me.role) },
     ],

@@ -28,6 +28,7 @@ import { BtmListPage } from "./pages/production/BtmListPage";
 import { BtmDetailPage } from "./pages/production/BtmDetailPage";
 import { ProductionBinsListPage } from "./pages/production/ProductionBinsListPage";
 import { BinStockPage } from "./pages/production/BinStockPage";
+import { ByProductsPage } from "./pages/production/ByProductsPage";
 import { ProductionBinDetailPage } from "./pages/production/ProductionBinDetailPage";
 import { LotsListPage } from "./pages/production/LotsListPage";
 import { LotDetailPage } from "./pages/production/LotDetailPage";
@@ -234,6 +235,8 @@ function AppRoutes() {
                 {/* The production bin stock report: the factory's team, as the run's production bins (contract canSeeFactory). */}
                 <Route element={<RequireRole allow={(me) => canSeeFactory(me.role)} />}>
                   <Route path="/production/bin-stock" element={<BinStockPage />} />
+                  <Route path="/production/auxiliary" element={<ByProductsPage />} />
+                  <Route path="/production/by-products" element={<Navigate to="/production/auxiliary" replace />} />
                 </Route>
                 {/* Production's log is the Admin's and the Production Incharge's (contract canReadProductionLogs; the API refuses the rest). */}
                 <Route element={<RequireRole allow={(me) => canReadProductionLogs(me.role)} />}>
