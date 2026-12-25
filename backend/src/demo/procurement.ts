@@ -102,7 +102,7 @@ export async function addPractice(call: Call): Promise<void> {
   const rejected = await unit("qfs sent", 8, 3);
   const [waiting] = await call("incharge.demo-unit", "GET", `/api/submissions?receiptId=${rejected}&status=submitted`);
   await call("incharge.demo-unit", "POST", `/api/submissions/${waiting.id}/approve`);
-  await call("incharge.demo-unit", "POST", `/api/receipts/${rejected}/branch`, { stageId: "n-qfs", branchId: "fail", reason: "Too many damp bags (practice example)" });
+  await call("incharge.demo-unit", "POST", `/api/receipts/${rejected}/branch`, { stageId: "n-qfs", branchId: "fail", reason: "Too many damp bags (demo example)" });
 
   await unit("priced", 5, 1, { bin: "DEMO-U-BIN-04" });
   await unit("grn", 4, 0, { bin: "DEMO-U-BIN-04", plan: northPlan.id });
@@ -117,7 +117,7 @@ export async function addPractice(call: Call): Promise<void> {
   await unit("arrived", 0, 0);
 
   await call("price.demo-unit", "POST", `/api/receipts/${toCorrect}/corrections`, {
-    values: { "n-unload": { "BON SACS (good bags)": "478" } }, message: "The fiche says 478 good bags (practice example).",
+    values: { "n-unload": { "BON SACS (good bags)": "478" } }, message: "The fiche says 478 good bags (demo example).",
   });
 
   // ── Sun drying: one round out on the yard, one back and waiting for its quality check ─────────────────────────────
@@ -160,8 +160,8 @@ export async function addPractice(call: Call): Promise<void> {
   await factory("weighed", 0, 1);
 
   // ── Jute bags, a Bin activity and a Branch Manager's request ──────────────────────────────────────────────────────
-  await call(sender, "PUT", "/api/jute-opening-balances", { bags: "5000", date: day(-40), remarks: "Practice opening count" });
-  await call("incharge.demo-factory", "PUT", "/api/jute-opening-balances", { bags: "3000", date: day(-40), remarks: "Practice opening count" });
+  await call(sender, "PUT", "/api/jute-opening-balances", { bags: "5000", date: day(-40), remarks: "Demo opening count" });
+  await call("incharge.demo-factory", "PUT", "/api/jute-opening-balances", { bags: "3000", date: day(-40), remarks: "Demo opening count" });
   await call(sender, "POST", "/api/jute-vendor-receipts", { vendorName: "Demo bag vendor", deliveryNoteNo: "DEMO-DN-1", date: day(-10), invoicedQty: "1000", receivedQty: "980", remarks: "20 bags missing" });
   await call("incharge.demo-factory", "POST", "/api/jute-empty-bag-receipts", { fromWarehouse: U, date: day(-5), truckNumber: "DEMO950CI", warehouseReceiptNo: "950", bagsReceived: "400", responsibleParty: "Demo driver 5" });
   await call(sender, "POST", "/api/warehouse-activity-ledger", { category: "stacking", locationFrom: "DEMO-U-BIN-03", bags: 120 });
