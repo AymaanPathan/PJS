@@ -10,13 +10,13 @@ reject and break anything in it. The real records can't be reached from it.
 | Warehouses | the client's own | DEMO UNIT and DEMO FACTORY |
 | Sign-in | each person's own account | shared demo users, one password for the class |
 
-Every demo page has an amber "Demo mode" bar at the top, and the browser tab's name starts with "DEMO".
+Every demo page has an amber "Demo mode" flag at the top, and the browser tab's name starts with "DEMO".
 
 ## Running a class
 
 1. Open the demo: the "Demo mode" button on the sign-in page, or "Demo mode" at the bottom of the menu.
 2. Type a username from the list below and the demo password. The sign-in page is flagged "Demo mode".
-3. To carry on as someone else, use **Switch user** in the amber bar. No password is asked again.
+3. To carry on as someone else, click the user's name at the top right and pick another under **Switch user**. No password is asked again.
 
 There is no reset in the app, so nobody can clear a class's work by mistake. Whoever looks after the server starts the demo over,
 before a new class, with the command under "Starting over" below.
