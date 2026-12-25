@@ -23,6 +23,8 @@ const SIGN_IN: Rule[] = [
   { method: "POST", path: /^\/api\/auth\/logout$/ },
   // Live updates (27 Nov 2026): "something changed at your warehouse", and nothing else (routes/events.ts).
   { method: "GET", path: /^\/api\/events$/ },
+  // Changing to another practice person. The route exists only on the demo server (routes/demo.ts).
+  { method: "POST", path: /^\/api\/demo\/switch$/ },
 ];
 
 const MASTERS: Rule = { method: "GET", path: /^\/api\/masters$/ };

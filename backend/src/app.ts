@@ -46,12 +46,14 @@ import { deliveryPlanRoutes } from "./routes/deliveryPlans.js";
 import { transferRoutes } from "./routes/transfers.js";
 import { transferDocumentRoutes } from "./routes/transferDocuments.js";
 import { transferLotRoutes } from "./routes/transferLots.js";
+import { DEMO_MODE } from "./demo/mode.js";
+import { demoRoutes, registerDemoHold } from "./routes/demo.js";
 import { ValidationError, UnauthorizedError, ForbiddenError } from "./domain/validation.js";
 import { UnknownStageFieldError } from "./stageStore.js";
 import { ImportRejectedError, ImportTokenError } from "./services/imports.js";
 
-export function buildApp() {
-  const app = Fastify({ logger: true });
+export function buildApp({ logger = true }: { logger?: boolean } = {}) {
+  const app = Fastify({ logger });
 
   // A request marked application/json with NO body (sign out, "mark reviewed", a DELETE) is a normal thing for a
   // browser to send, but Fastify's own parser answers it with an error before the route runs. For sign out that
@@ -101,6 +103,7 @@ export function buildApp() {
 
   app.get("/api/health", async () => ({ ok: true }));
 
+  if (DEMO_MODE) registerDemoHold(app);
   // Both must come before the route registrations below: their hooks only cover routes added after them. The change
   // log's context opens first, so auth can fill in who the request is for.
   registerAuditContext(app);
@@ -151,6 +154,7 @@ export function buildApp() {
   app.register(issuedToProductionRoutes);
   app.register(rcnClosingStockRoutes);
   app.register(warehouseDischargeRoutes);
+  if (DEMO_MODE) app.register(demoRoutes);
 
   return app;
 }

@@ -22,7 +22,8 @@ declare module "fastify" {
 
 // Sign out is public on purpose: it needs no identity (it only deletes the session of the token it is given),
 // and a person whose session already expired must still be able to clear the cookie.
-const PUBLIC_PATHS = new Set(["/api/health", "/api/auth/login", "/api/auth/logout"]);
+// /api/demo/people exists only on the demo server (routes/demo.ts).
+const PUBLIC_PATHS = new Set(["/api/health", "/api/auth/login", "/api/auth/logout", "/api/demo/people"]);
 
 /**
  * Called directly (not app.register) so the hook lands on the root instance and covers every route
