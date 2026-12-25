@@ -74,6 +74,8 @@ docker compose -f docker-compose.prod.yml --env-file .env.prod exec backend-demo
   (`backend/src/demo/mode.ts`). The real server doesn't have the route at all.
 - **Its own sign-in.** The demo's cookie has another name and is sent only under `/demo`, so one browser can be signed in to both.
 - **The address decides the mode** (`frontend/src/config/appMode.ts`), for as long as the page is open.
+- **Leaving is said.** Someone signed in to both who changes the address from `/demo` to the real app is told "You have left demo
+  mode" before carrying on (`frontend/src/components/demo/LeftDemoNotice.tsx`). A new tab doesn't say it: it was never in the demo.
 
 The practice data is in `backend/src/demo/`. It is entered through the app's own routes and workbook upload, so
 `backend/tests/demoData.test.ts` fails when a new rule or field no longer accepts it.
