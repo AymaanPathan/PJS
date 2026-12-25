@@ -63,6 +63,11 @@ while no admin exists, so it never overwrites a changed password. After the firs
 real users under Administration › Users and change the admin password. There are no demo accounts in
 production.
 
+## Demo mode
+
+`https://<domain>/demo` is the app on practice data, for training: `backend-demo` and `db-demo`, on a network of their own. Set
+`DEMO_MODE_PASSWORD` in `.env.prod` to turn it on; the real app runs the same with or without it. See `docs/DEMO_MODE.md`.
+
 ## Redeploying after a code change
 
 ```bash

@@ -129,6 +129,11 @@ npm -w backend test          # needs the db running
 npm run gen:check            # fails if the generated stage map is stale
 ```
 
+## Demo mode
+
+http://localhost:8080/demo is the same app on its own database of practice data, for teaching people without touching the real
+records (password `demo-pass-123` in dev). See [docs/DEMO_MODE.md](docs/DEMO_MODE.md).
+
 ## Demo accounts (dev only)
 
 `docker compose up --build` seeds one account per role per site, all sharing one password —
