@@ -26,3 +26,23 @@ describe("which mode an address opens", () => {
     expect(Object.keys(demo)).toEqual(["anagroci.lastSite"]);
   });
 });
+
+describe("leaving the demo in the same tab", () => {
+  it("is noticed by the real app until answered, also after signing in or out of it, and never by the demo itself", async () => {
+    const kept = new Map<string, string>();
+    vi.stubGlobal("sessionStorage", { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => void kept.set(k, v), removeItem: (k: string) => void kept.delete(k) });
+    expect((await at("/")).leftDemo()).toBe(false);
+
+    const demo = await at("/demo/demo-unit/receipts");
+    demo.markDemoVisit();
+    expect(demo.leftDemo()).toBe(false);
+
+    const real = await at("/sdsd");
+    expect(real.leftDemo()).toBe(true);
+    const tab = storage([...kept.keys()]);
+    real.clearStorage(tab);
+    expect(Object.keys(tab)).toEqual([...kept.keys()]);
+    real.forgetDemoVisit();
+    expect(real.leftDemo()).toBe(false);
+  });
+});

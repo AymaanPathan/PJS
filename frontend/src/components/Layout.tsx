@@ -7,6 +7,7 @@ import { ROLE_LABEL } from "../data/roles";
 import { WAREHOUSE_TYPE_LABEL } from "../data/warehouseTypes";
 import { IS_DEMO } from "../config/appMode";
 import { DemoBar } from "./demo/DemoBar";
+import { LeftDemoNotice } from "./demo/LeftDemoNotice";
 import { useActiveSite } from "../state/SiteContext";
 
 export function Layout({ children }: { children: ReactNode }) {
@@ -96,7 +97,7 @@ export function Layout({ children }: { children: ReactNode }) {
         </header>
         <main className="pt-16 min-h-screen">
           <div className="max-w-[1760px] mx-auto px-4 sm:px-6 lg:px-8 py-6">
-            {IS_DEMO && <DemoBar />}
+            {IS_DEMO ? <DemoBar /> : <LeftDemoNotice />}
             {children}
           </div>
         </main>
