@@ -17,8 +17,9 @@ Every demo page has an amber "Demo mode" bar at the top, and the browser tab's n
 1. Open the demo: the "Demo mode" button on the sign-in page, or "Demo mode" at the bottom of the menu.
 2. Choose a user, then type the demo password.
 3. To carry on as someone else, use **Switch user** in the amber bar. No password is asked again.
-4. To start over, sign in as the Administrator and press **Reset demo data**. It removes everything done in the demo, for everyone,
-   and signs everyone out. It can take a minute. Dates count back from the day of the reset, so reset before a new class.
+
+There is no reset in the app, so nobody can clear a class's work by mistake. Whoever looks after the server starts the demo over,
+before a new class, with the command under "Starting over" below.
 
 Everyone shares the same demo data: two people working on the same truck see each other's changes, as in the real app.
 If a class is large, give each group its own truck.
@@ -60,11 +61,18 @@ demo with the people above.
 Set `DEMO_MODE_PASSWORD` in `.env.prod`, then deploy as usual (`DEPLOY.md`). Use a password that is used nowhere else: a whole class will know it.
 Without one the demo stays down and the real app runs as normal.
 
-A deploy keeps what has been done in the demo. To start over from the server instead of the app:
+A deploy keeps what has been done in the demo.
+
+### Starting over
+
+This removes everything done in the demo, for everyone, signs everyone out and loads the starting data again. It can take a minute, so
+run it when no class is on. The dates in the data count back from that day.
 
 ```bash
 docker compose -f docker-compose.prod.yml --env-file .env.prod exec backend-demo npx tsx prisma/seedDemo.ts --reset
 ```
+
+On a dev machine: `docker compose exec backend-demo npx tsx prisma/seedDemo.ts --reset`.
 
 ## How the two are kept apart
 

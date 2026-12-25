@@ -1,6 +1,6 @@
 /**
  * The demo server's startup step, in place of seed.ts (docker-compose*.yml, backend-demo): loads the practice data the first
- * time, and leaves it alone on later starts so a deploy doesn't wipe a class's work. An Admin of the demo resets it in the app.
+ * time, and leaves it alone on later starts so a deploy doesn't wipe a class's work. The app has no button for starting over: --reset does it.
  *   npx tsx prisma/seedDemo.ts           load it if it isn't there
  *   npx tsx prisma/seedDemo.ts --reset   start over
  */
