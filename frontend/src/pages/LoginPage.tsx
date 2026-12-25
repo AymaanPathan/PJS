@@ -1,4 +1,7 @@
-import { useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
+import { DemoSignIn } from "../components/demo/DemoSignIn";
+import { buttonClass } from "../components/ui/Button";
+import { DEMO_ROOT, IS_DEMO } from "../config/appMode";
 import { ApiError } from "../repository/api";
 import { useAuth } from "../state/AuthContext";
 
@@ -11,6 +14,7 @@ export function LoginPage() {
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const passwordRef = useRef<HTMLInputElement>(null);
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
@@ -33,16 +37,17 @@ export function LoginPage() {
           </div>
           <div>
             <div className="font-bold text-[16px] tracking-tight text-warmstone-900">ANAGROCI</div>
-            <div className="text-[12px] font-medium text-warmstone-500">RCN Tracking · sign in</div>
+            <div className="text-[12px] font-medium text-warmstone-500">{IS_DEMO ? "RCN Tracking · demo mode" : "RCN Tracking · sign in"}</div>
           </div>
         </div>
+        {IS_DEMO && <DemoSignIn username={username} onPick={(u) => { setUsername(u); passwordRef.current?.focus(); }} />}
         <div>
           <label htmlFor="login-username" className="block text-[12.5px] font-semibold text-warmstone-700 mb-1.5">Username</label>
           <input id="login-username" autoFocus autoComplete="username" value={username} onChange={(e) => setUsername(e.target.value)} className={inputCls} />
         </div>
         <div>
           <label htmlFor="login-password" className="block text-[12.5px] font-semibold text-warmstone-700 mb-1.5">Password</label>
-          <input id="login-password" type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} className={inputCls} />
+          <input id="login-password" ref={passwordRef} type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} className={inputCls} />
         </div>
         {error && <p role="alert" className="text-[13px] font-medium text-danger-700 bg-danger-100 rounded-lg px-3 py-2">{error}</p>}
         <button
@@ -52,6 +57,7 @@ export function LoginPage() {
         >
           {busy ? "Signing in…" : "Sign in"}
         </button>
+        <a href={IS_DEMO ? "/" : `${DEMO_ROOT}/`} className={`${buttonClass("secondary")} w-full`}>{IS_DEMO ? "Leave demo" : "Practise in demo mode"}</a>
       </form>
     </div>
   );
