@@ -1,24 +1,19 @@
 import { useState } from "react";
-import { formatDateTime } from "@anagroci/contract/domain/dateFormat";
-import { HOME_URL } from "../../config/appMode";
-import { api } from "../../repository/api";
 import { useAuth, useMe } from "../../state/AuthContext";
 import { useDemoPeople } from "../../state/useDemoPeople";
-import { Button, buttonClass } from "../ui/Button";
+import { buttonClass } from "../ui/Button";
 import { Callout } from "../ui/Callout";
-import { Modal } from "../ui/Modal";
 import { DemoPersonSelect } from "./DemoPersonSelect";
 
 const describe = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
-/** On every page of demo mode, so nobody can take practice for real: says which it is, changes person, starts over, leaves. */
+/** On every page of demo mode, so nobody can take practice for real: says which it is, changes user, leaves. */
 export function DemoBar() {
   const me = useMe();
   const { switchDemoPerson } = useAuth();
   const demo = useDemoPeople();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [resetting, setResetting] = useState(false);
 
   async function change(username: string) {
     setBusy(true);
@@ -42,42 +37,9 @@ export function DemoBar() {
             <div className="min-w-0 flex-1 sm:w-64"><DemoPersonSelect label="Switch user" people={demo.people} value={me.username} disabled={busy} onChange={(u) => void change(u)} /></div>
           </div>
         )}
-        {me.role === "admin" && <Button variant="secondary" icon="restart_alt" onClick={() => setResetting(true)}>Reset demo data</Button>}
         <a href="/" className={buttonClass("secondary")}>Leave demo</a>
       </div>
       {error && <Callout tone="danger" text={error} />}
-      {resetting && <ResetDialog loadedAt={demo?.loadedAt ?? null} onClose={() => setResetting(false)} />}
     </section>
-  );
-}
-
-function ResetDialog({ loadedAt, onClose }: { loadedAt: string | null; onClose: () => void }) {
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  async function reset() {
-    setBusy(true);
-    setError(null);
-    try {
-      await api.resetDemo();
-      // Every session went with the old data, this one included.
-      window.location.replace(HOME_URL);
-    } catch (e) { setError(describe(e)); setBusy(false); }
-  }
-
-  return (
-    <Modal title="Reset demo data" onClose={busy ? () => {} : onClose}>
-      <div className="space-y-4">
-        <p className="text-[13px] text-warmstone-800">
-          Everything done in the demo{loadedAt ? ` since ${formatDateTime(loadedAt)}` : ""} is removed and the starting data is loaded again. Everyone in the demo is signed out. The real records are not touched.
-        </p>
-        {error && <Callout tone="danger" text={error} />}
-        <div className="flex items-center justify-end gap-2">
-          {busy && <span role="status" className="mr-auto text-[12px] text-warmstone-500">Loading the demo data. This can take a minute.</span>}
-          <Button variant="secondary" disabled={busy} onClick={onClose}>Cancel</Button>
-          <Button variant="danger" disabled={busy} onClick={() => void reset()}>{busy ? "Resetting…" : "Reset demo data"}</Button>
-        </div>
-      </div>
-    </Modal>
   );
 }

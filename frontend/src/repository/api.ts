@@ -213,7 +213,6 @@ export const api = {
   // Demo mode only: the real server has none of these.
   demoPeople: () => request<DemoPeople>("/demo/people"),
   switchDemoPerson: (username: string) => request<UserView>("/demo/switch", { method: "POST", body: JSON.stringify({ username }) }),
-  resetDemo: () => request<{ ok: boolean }>("/demo/reset", { method: "POST" }),
 
   listUsers: () => request<UserView[]>("/users"),
   createUser: (u: { username: string; password: string; displayName?: string; role: string; warehouse?: string | null }) =>
