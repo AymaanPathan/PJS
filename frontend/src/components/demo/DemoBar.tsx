@@ -33,13 +33,13 @@ export function DemoBar() {
           <span aria-hidden="true" className="material-symbols-outlined text-[20px]">school</span>
           <div>
             <p className="text-[13px] font-bold">Demo mode</p>
-            <p className="text-[12px]">Practice data only. Nothing here changes the real records.</p>
+            <p className="text-[12px]">Demo data only. Nothing here changes the real records.</p>
           </div>
         </div>
         {demo && (
           <div className="flex w-full items-center gap-2 sm:w-auto">
-            <span className="shrink-0 text-[12px] font-semibold text-warmstone-700">Practise as</span>
-            <div className="min-w-0 flex-1 sm:w-64"><DemoPersonSelect label="Practise as" people={demo.people} value={me.username} disabled={busy} onChange={(u) => void change(u)} /></div>
+            <span className="shrink-0 text-[12px] font-semibold text-warmstone-700">Switch user</span>
+            <div className="min-w-0 flex-1 sm:w-64"><DemoPersonSelect label="Switch user" people={demo.people} value={me.username} disabled={busy} onChange={(u) => void change(u)} /></div>
           </div>
         )}
         {me.role === "admin" && <Button variant="secondary" icon="restart_alt" onClick={() => setResetting(true)}>Reset demo data</Button>}
@@ -69,11 +69,11 @@ function ResetDialog({ loadedAt, onClose }: { loadedAt: string | null; onClose: 
     <Modal title="Reset demo data" onClose={busy ? () => {} : onClose}>
       <div className="space-y-4">
         <p className="text-[13px] text-warmstone-800">
-          Everything practised{loadedAt ? ` since ${formatDateTime(loadedAt)}` : ""} is removed and the starting data is loaded again. Everyone in the demo is signed out. The real records are not touched.
+          Everything done in the demo{loadedAt ? ` since ${formatDateTime(loadedAt)}` : ""} is removed and the starting data is loaded again. Everyone in the demo is signed out. The real records are not touched.
         </p>
         {error && <Callout tone="danger" text={error} />}
         <div className="flex items-center justify-end gap-2">
-          {busy && <span role="status" className="mr-auto text-[12px] text-warmstone-500">Loading the practice data. This can take a minute.</span>}
+          {busy && <span role="status" className="mr-auto text-[12px] text-warmstone-500">Loading the demo data. This can take a minute.</span>}
           <Button variant="secondary" disabled={busy} onClick={onClose}>Cancel</Button>
           <Button variant="danger" disabled={busy} onClick={() => void reset()}>{busy ? "Resetting…" : "Reset demo data"}</Button>
         </div>

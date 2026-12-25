@@ -8,7 +8,7 @@ export function DemoPersonSelect({ people, value, onChange, disabled, label }: {
   const warehouses = [...new Set(people.map((p) => p.warehouse))];
   return (
     <Select aria-label={label} value={value} disabled={disabled} onChange={(e) => onChange(e.target.value)}>
-      {!people.some((p) => p.username === value) && <option value={value}>Choose a person</option>}
+      {!people.some((p) => p.username === value) && <option value={value}>Choose a user</option>}
       {warehouses.map((w) => (
         <optgroup key={w ?? ""} label={w ?? "Every warehouse"}>
           {people.filter((p) => p.warehouse === w).map((p) => <option key={p.username} value={p.username}>{p.displayName}</option>)}

@@ -57,7 +57,7 @@ export function LoginPage() {
         >
           {busy ? "Signing in…" : "Sign in"}
         </button>
-        <a href={IS_DEMO ? "/" : `${DEMO_ROOT}/`} className={`${buttonClass("secondary")} w-full`}>{IS_DEMO ? "Leave demo" : "Practise in demo mode"}</a>
+        <a href={IS_DEMO ? "/" : `${DEMO_ROOT}/`} className={`${buttonClass("secondary")} w-full`}>{IS_DEMO ? "Leave demo" : "Demo mode"}</a>
       </form>
     </div>
   );

@@ -202,7 +202,7 @@ export function AppNav({ open, onClose }: Props) {
           {/* A new tab: whoever is teaching keeps their real work open. */}
           <a href={`${DEMO_ROOT}/`} target="_blank" rel="noreferrer" className="flex items-center gap-3 rounded-xl px-3.5 py-2 text-[13px] font-medium text-warmstone-600 transition-colors hover:bg-warmstone-50 hover:text-warmstone-900">
             <span aria-hidden="true" className="material-symbols-outlined text-[20px] text-warmstone-400">school</span>
-            Open demo mode
+            Demo mode
           </a>
         </div>
       )}
