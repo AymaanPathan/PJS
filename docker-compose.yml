@@ -66,6 +66,49 @@ services:
         condition: service_healthy
     restart: unless-stopped
 
+  # Demo mode (http://localhost:8080/demo): the same backend run a second time, with its own database and nothing of the real
+  # one's — not its address, not its password. See docs/DEMO_MODE.md.
+  db-demo:
+    image: postgres:16-alpine
+    # Practice data can be loaded again, so it needn't wait for the disk on every save: a reset is much quicker.
+    command: ["postgres", "-c", "synchronous_commit=off"]
+    environment:
+      POSTGRES_USER: demo
+      POSTGRES_PASSWORD: demo
+      # Must end in _demo: the reset refuses to empty any other database (backend/src/demo/mode.ts).
+      POSTGRES_DB: anagroci_demo
+    volumes:
+      - pgdata-demo:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U demo -d anagroci_demo"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+  backend-demo:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    environment:
+      DATABASE_URL: postgresql://demo:demo@db-demo:5432/anagroci_demo?schema=public
+      PORT: "3000"
+      DEMO_MODE: "true"
+      DEMO_PASSWORD: ${DEMO_MODE_PASSWORD:-demo-pass-123}
+    # Not `tsx watch`: polling the source twice over costs half a CPU. After a backend change: docker compose restart backend-demo.
+    command:
+      - sh
+      - -c
+      - npx prisma migrate deploy && npx prisma generate && npx tsx prisma/seedDemo.ts && npx tsx src/server.ts
+    volumes:
+      - ./backend:/app/backend
+      - ./packages/contract:/app/packages/contract
+      - /app/backend/node_modules
+    depends_on:
+      db-demo:
+        condition: service_healthy
+    restart: unless-stopped
+
   frontend:
     build:
       # Repo root, not ./frontend — the app depends on the @anagroci/contract workspace package.
@@ -79,6 +122,7 @@ services:
     environment:
       # Vite proxies /api to the backend (vite.config.ts), same as nginx does in the production image.
       VITE_API_TARGET: http://backend:3000
+      VITE_DEMO_API_TARGET: http://backend-demo:3000
       # A save on a Windows/macOS host sends no file-change event into the container: poll (vite.config.ts).
       CHOKIDAR_USEPOLLING: "true"
     volumes:
@@ -94,4 +138,5 @@ services:
     restart: unless-stopped
 
 volumes:
+  pgdata-demo:
   pgdata:
