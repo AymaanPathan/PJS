@@ -7,6 +7,7 @@
  * IndexedDB, not localStorage: a thousand trucks are over 2 MB, about all localStorage holds. Blocked or full storage only
  * means nothing is remembered.
  */
+import { storageKey } from "../config/appMode";
 import type { ReceiptRecord } from "../types/receipt";
 import type { LedgerEntries } from "./juteRepo";
 import type { Masters } from "./mastersRepo";
@@ -14,7 +15,7 @@ import type { Masters } from "./mastersRepo";
 export interface LastSeen { receipts: ReceiptRecord[]; ledgers: LedgerEntries; masters: Masters; savedAt: string }
 interface Kept extends LastSeen { userId: string; build: string }
 
-const DB = "anagroci-last-seen";
+const DB = storageKey("anagroci-last-seen");
 const STORE = "last";
 const KEY = "last";
 /** A new version of the app may read records differently, so it starts without the old one's copy. The built file's own address
@@ -22,7 +23,7 @@ const KEY = "last";
 const BUILD = import.meta.env.DEV ? "dev" : import.meta.url;
 /** Set while a remembered copy is on screen. Still there at the next start, it means that copy never gave way to a fresh one —
  * perhaps because it broke the page — so it isn't used again. */
-const IN_USE = "anagroci-last-seen-in-use";
+const IN_USE = storageKey("anagroci-last-seen-in-use");
 
 function open(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {

@@ -27,9 +27,12 @@ import type { PackedOutInput, PackingData, PackingInput } from "@anagroci/contra
 import type { TraceabilityData } from "@anagroci/contract/domain/traceability";
 import type { MoistureCheckInput, RcnIssueInput, RcnPalletInput, RcnReceipt, RcnReceiptInput } from "@anagroci/contract/types/rcnReceipt";
 import type { BinStockReport, DayEndInput, ProductionBinsView, TakeOutInput } from "@anagroci/contract/types/productionBins";
+import type { DemoPeople } from "@anagroci/contract/types/demo";
+import { APP_ROOT } from "../config/appMode";
 import type { ProductionApproval } from "@anagroci/contract/domain/productionApprovals";
 
-export const BASE = import.meta.env.VITE_API_BASE ?? "/api";
+/** /demo/api in demo mode, which nginx and Vite send to the demo server (config/appMode.ts). */
+export const BASE = `${APP_ROOT}${import.meta.env.VITE_API_BASE ?? "/api"}`;
 
 export class ApiError extends Error {
   // Written out longhand rather than as a parameter property: the app's tsconfig sets
@@ -206,6 +209,11 @@ export const api = {
     request<UserView>("/auth/login", { method: "POST", body: JSON.stringify({ username, password }) }),
   logout: () => request<{ ok: boolean }>("/auth/logout", { method: "POST" }),
   me: () => request<UserView>("/auth/me"),
+
+  // Demo mode only: the real server has none of these.
+  demoPeople: () => request<DemoPeople>("/demo/people"),
+  switchDemoPerson: (username: string) => request<UserView>("/demo/switch", { method: "POST", body: JSON.stringify({ username }) }),
+  resetDemo: () => request<{ ok: boolean }>("/demo/reset", { method: "POST" }),
 
   listUsers: () => request<UserView[]>("/users"),
   createUser: (u: { username: string; password: string; displayName?: string; role: string; warehouse?: string | null }) =>
