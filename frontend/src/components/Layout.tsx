@@ -6,8 +6,9 @@ import { usePendingApprovals } from "../state/PendingApprovals";
 import { ROLE_LABEL } from "../data/roles";
 import { WAREHOUSE_TYPE_LABEL } from "../data/warehouseTypes";
 import { IS_DEMO } from "../config/appMode";
-import { DemoBar } from "./demo/DemoBar";
+import { DemoUserMenu } from "./demo/DemoUserMenu";
 import { LeftDemoNotice } from "./demo/LeftDemoNotice";
+import { Pill } from "./ui/Pill";
 import { useActiveSite } from "../state/SiteContext";
 
 export function Layout({ children }: { children: ReactNode }) {
@@ -61,27 +62,31 @@ export function Layout({ children }: { children: ReactNode }) {
           </form>
           {me && (
             <div className="ml-auto flex items-center gap-3 shrink-0">
+              {/* In the fixed header, so it is on screen however far down the page is scrolled. */}
+              {IS_DEMO && <Pill tone="decision" label="Demo mode" />}
               {/* Which kind of warehouse this user is assigned to (their warehouse's Unit/Central type).
-                  An admin has none, so no badge. */}
-              {me.warehouseType && (
+                  An admin has none, so no badge; in the demo it would read as a second "Demo mode" flag. */}
+              {!IS_DEMO && me.warehouseType && (
                 <span
                   title={me.warehouse ?? undefined}
-                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-[11.5px] font-bold whitespace-nowrap ${
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-[11px] font-bold whitespace-nowrap ${
                     me.warehouseType === "UNIT"
                       ? "bg-ambernut-100 text-ambernut-800 border-ambernut-200"
                       : "bg-brand-50 text-brand-800 border-brand-200"
                   }`}
                 >
-                  <span className="material-symbols-outlined text-[14px]">warehouse</span>
+                  <span className="material-symbols-outlined text-[16px]">warehouse</span>
                   {WAREHOUSE_TYPE_LABEL[me.warehouseType]}
                 </span>
               )}
-              <div className="hidden sm:block text-right leading-tight">
-                <div className="text-[13px] font-semibold text-warmstone-900">{me.displayName}</div>
-                <div className="text-[11px] text-warmstone-500">
-                  {ROLE_LABEL[me.role]}{me.warehouse ? ` · ${me.warehouse}` : ""}
+              {IS_DEMO ? <DemoUserMenu /> : (
+                <div className="hidden sm:block text-right leading-tight">
+                  <div className="text-[13px] font-semibold text-warmstone-900">{me.displayName}</div>
+                  <div className="text-[11px] text-warmstone-500">
+                    {ROLE_LABEL[me.role]}{me.warehouse ? ` · ${me.warehouse}` : ""}
+                  </div>
                 </div>
-              </div>
+              )}
               <button
                 type="button"
                 onClick={() => { void logout(); }}
@@ -97,7 +102,7 @@ export function Layout({ children }: { children: ReactNode }) {
         </header>
         <main className="pt-16 min-h-screen">
           <div className="max-w-[1760px] mx-auto px-4 sm:px-6 lg:px-8 py-6">
-            {IS_DEMO ? <DemoBar /> : <LeftDemoNotice />}
+            {!IS_DEMO && <LeftDemoNotice />}
             {children}
           </div>
         </main>

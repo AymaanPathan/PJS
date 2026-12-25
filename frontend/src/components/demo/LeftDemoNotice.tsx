@@ -5,7 +5,7 @@ import { Modal } from "../ui/Modal";
 
 /**
  * On the real app, in a tab that was in demo mode: someone signed in to both can get here by editing the address, and the
- * only other sign is that the demo bar is gone. Shown until answered, so a reload doesn't lose it.
+ * only other sign is that the "Demo mode" flag is gone. Shown until answered, so a reload doesn't lose it.
  */
 export function LeftDemoNotice() {
   const [open, setOpen] = useState(leftDemo);
