@@ -1,4 +1,4 @@
-# Demo mode: teaching the app on practice data
+# Demo mode: teaching the app on demo data
 
 Demo mode is the whole app at a second address, with its own database full of invented records. People can type, approve,
 reject and break anything in it. The real records can't be reached from it.
@@ -8,22 +8,22 @@ reject and break anything in it. The real records can't be reached from it.
 | Address (live) | https://pjs.agilemorph.in | https://pjs.agilemorph.in/demo |
 | Address (dev) | http://localhost:8080 | http://localhost:8080/demo |
 | Warehouses | the client's own | DEMO UNIT and DEMO FACTORY |
-| Sign-in | each person's own account | shared practice people, one password for the class |
+| Sign-in | each person's own account | shared demo users, one password for the class |
 
 Every demo page has an amber "Demo mode" bar at the top, and the browser tab's name starts with "DEMO".
 
 ## Running a class
 
-1. Open the demo: the "Practise in demo mode" button on the sign-in page, or "Open demo mode" at the bottom of the menu.
-2. Choose a person, then type the demo password.
-3. To carry on as someone else, use **Practise as** in the amber bar. No password is asked again.
-4. To start over, sign in as the Administrator and press **Reset demo data**. It removes everything practised, for everyone,
+1. Open the demo: the "Demo mode" button on the sign-in page, or "Demo mode" at the bottom of the menu.
+2. Choose a user, then type the demo password.
+3. To carry on as someone else, use **Switch user** in the amber bar. No password is asked again.
+4. To start over, sign in as the Administrator and press **Reset demo data**. It removes everything done in the demo, for everyone,
    and signs everyone out. It can take a minute. Dates count back from the day of the reset, so reset before a new class.
 
-Everyone shares the same practice data: two people working on the same truck see each other's changes, as in the real app.
+Everyone shares the same demo data: two people working on the same truck see each other's changes, as in the real app.
 If a class is large, give each group its own truck.
 
-## The practice people
+## The demo users
 
 | Person | Username | Works at |
 |---|---|---|
@@ -37,7 +37,7 @@ If a class is large, give each group its own truck.
 
 ## What is waiting for each person
 
-| Person | Ready to practise |
+| Person | Ready to work on |
 |---|---|
 | Warehouse Incharge, DEMO UNIT | Trucks at every step from arrival to GRN; a quality check and a reception correction in Approvals; one sun drying out and one back; a transfer lot ready to load |
 | QFS Officer, DEMO UNIT | Weighed trucks to sample, a truck needing its final quality, a drying round and a transfer lot to check |
@@ -60,7 +60,7 @@ demo with the people above.
 Set `DEMO_MODE_PASSWORD` in `.env.prod`, then deploy as usual (`DEPLOY.md`). Use a password that is used nowhere else: a whole class will know it.
 Without one the demo stays down and the real app runs as normal.
 
-A deploy keeps what has been practised. To start over from the server instead of the app:
+A deploy keeps what has been done in the demo. To start over from the server instead of the app:
 
 ```bash
 docker compose -f docker-compose.prod.yml --env-file .env.prod exec backend-demo npx tsx prisma/seedDemo.ts --reset
@@ -77,5 +77,5 @@ docker compose -f docker-compose.prod.yml --env-file .env.prod exec backend-demo
 - **Leaving is said.** Someone signed in to both who changes the address from `/demo` to the real app is told "You have left demo
   mode" before carrying on (`frontend/src/components/demo/LeftDemoNotice.tsx`). A new tab doesn't say it: it was never in the demo.
 
-The practice data is in `backend/src/demo/`. It is entered through the app's own routes and workbook upload, so
+The demo data is in `backend/src/demo/`. It is entered through the app's own routes and workbook upload, so
 `backend/tests/demoData.test.ts` fails when a new rule or field no longer accepts it.

@@ -65,7 +65,7 @@ production.
 
 ## Demo mode
 
-`https://<domain>/demo` is the app on practice data, for training: `backend-demo` and `db-demo`, on a network of their own. Set
+`https://<domain>/demo` is the app on demo data, for training: `backend-demo` and `db-demo`, on a network of their own. Set
 `DEMO_MODE_PASSWORD` in `.env.prod` to turn it on; the real app runs the same with or without it. See `docs/DEMO_MODE.md`.
 
 ## Redeploying after a code change
