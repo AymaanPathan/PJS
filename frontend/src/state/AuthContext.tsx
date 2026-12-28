@@ -10,6 +10,7 @@ import type { UserView } from "../types/user";
 import { api, ApiError, UNAUTHORIZED_EVENT } from "../repository/api";
 import { CENTRAL_ONLY_ROLES, canAccessProduction, canRecordIntake, canRunProduction, canWeighLoads, canSeeFactory, canTakeFactoryChecks, canReadProductionLogs, canWriteStageDirectly, type Role } from "../data/roles";
 import { warehouseSlug } from "../config/sites";
+import { clearStorage, HOME_URL } from "../config/appMode";
 import { clearLastSeen } from "../repository/lastSeen";
 
 type Status = "loading" | "anonymous" | "authenticated";
@@ -19,9 +20,18 @@ interface AuthApi {
   me: UserView | null;
   login: (username: string, password: string) => Promise<void>;
   logout: () => Promise<void>;
+  /** Demo mode only: carry on as another practice person, without signing in again. */
+  switchDemoPerson: (username: string) => Promise<void>;
 }
 
 const AuthCtx = createContext<AuthApi | null>(null);
+
+/** Leaves nothing of the last person's in this browser, and opens the app again from its start page. */
+async function startAfresh() {
+  await clearLastSeen();
+  try { clearStorage(localStorage); clearStorage(sessionStorage); } catch { /* storage blocked - nothing to clear */ }
+  window.location.replace(HOME_URL);
+}
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [me, setMe] = useState<UserView | null>(null);
@@ -63,12 +73,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     // left is this browser: remembered site, drafts, and every cached record in memory. A full
     // reload drops the in-memory state in one go, so the next person to sign in on this machine
     // starts from nothing of the previous user's.
-    await clearLastSeen();
-    try { localStorage.clear(); sessionStorage.clear(); } catch { /* storage blocked - nothing to clear */ }
-    window.location.replace("/");
+    await startAfresh();
   }, []);
 
-  const value = useMemo(() => ({ status, me, login, logout }), [status, me, login, logout]);
+  const switchDemoPerson = useCallback(async (username: string) => {
+    await api.switchDemoPerson(username);
+    await startAfresh();
+  }, []);
+
+  const value = useMemo(() => ({ status, me, login, logout, switchDemoPerson }), [status, me, login, logout, switchDemoPerson]);
   return <AuthCtx.Provider value={value}>{children}</AuthCtx.Provider>;
 }
 

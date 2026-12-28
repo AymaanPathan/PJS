@@ -1,11 +1,17 @@
-import type { FastifyInstance } from "fastify";
+import type { FastifyInstance, FastifyReply } from "fastify";
 import { prisma } from "../db.js";
 import { verifyPassword } from "../auth/password.js";
-import { createSession, revokeSession, SESSION_COOKIE } from "../auth/session.js";
+import { createSession, revokeSession, SESSION_COOKIE, SESSION_PATH } from "../auth/session.js";
 import { currentUser } from "../auth/plugin.js";
 import { getUserView } from "../services/users.js";
 import { UnauthorizedError } from "../domain/validation.js";
 import { parseCookie, stringifySetCookie } from "cookie";
+
+export function setSessionCookie(reply: FastifyReply, { token, expiresAt }: { token: string; expiresAt: Date }) {
+  reply.header("Set-Cookie", stringifySetCookie(SESSION_COOKIE, token, {
+    httpOnly: true, sameSite: "lax", path: SESSION_PATH, expires: expiresAt, secure: process.env.COOKIE_SECURE === "true",
+  }));
+}
 
 export async function authRoutes(app: FastifyInstance) {
   app.post("/api/auth/login", async (req, reply) => {
@@ -17,11 +23,7 @@ export async function authRoutes(app: FastifyInstance) {
     if (!user || !user.active || !verifyPassword(password, user.passwordHash)) {
       throw new UnauthorizedError("Wrong username or password.");
     }
-    const { token, expiresAt } = await createSession(user.id);
-    reply.header("Set-Cookie", stringifySetCookie(SESSION_COOKIE, token, {
-      httpOnly: true, sameSite: "lax", path: "/", expires: expiresAt,
-      secure: process.env.COOKIE_SECURE === "true",
-    }));
+    setSessionCookie(reply, await createSession(user.id));
     return getUserView(user.id);
   });
 
@@ -30,7 +32,7 @@ export async function authRoutes(app: FastifyInstance) {
     if (token) await revokeSession(token);
     // Same name and path as the cookie login set, expired both ways (Max-Age and Expires) so every browser drops it.
     reply.header("Set-Cookie", stringifySetCookie(SESSION_COOKIE, "", {
-      httpOnly: true, sameSite: "lax", path: "/", maxAge: 0, expires: new Date(0), secure: process.env.COOKIE_SECURE === "true",
+      httpOnly: true, sameSite: "lax", path: SESSION_PATH, maxAge: 0, expires: new Date(0), secure: process.env.COOKIE_SECURE === "true",
     }));
     return { ok: true };
   });

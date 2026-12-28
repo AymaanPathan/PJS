@@ -12,6 +12,12 @@ export default defineConfig({
     // Mirrors the nginx /api block in the production image, so the app calls a
     // same-origin /api in both dev and prod and never depends on CORS.
     proxy: {
+      // Demo mode's own backend, as nginx routes it (docs/DEMO_MODE.md).
+      '/demo/api': {
+        target: process.env.VITE_DEMO_API_TARGET ?? 'http://localhost:3001',
+        changeOrigin: true,
+        rewrite: (path: string) => path.replace(/^\/demo/, ''),
+      },
       '/api': {
         target: process.env.VITE_API_TARGET ?? 'http://localhost:3000',
         changeOrigin: true,

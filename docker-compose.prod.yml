@@ -16,6 +16,9 @@ name: pjs
 networks:
   pjs-net:
     driver: bridge
+  # Demo mode's own network: db-demo and backend-demo have no route to the real db or backend.
+  demo-net:
+    driver: bridge
 
 services:
   db:
@@ -61,13 +64,63 @@ services:
         condition: service_healthy
     networks: [pjs-net]
 
+  # Demo mode, https://<domain>/demo (docs/DEMO_MODE.md): the same backend image run a second time with its own database, on a
+  # network of its own. It is given none of the real stack's secrets, and nginx serves the real app whether or not it is up.
+  db-demo:
+    image: postgres:16-alpine
+    # Practice data can be loaded again, so it needn't wait for the disk on every save: a reset is much quicker.
+    command: ["postgres", "-c", "synchronous_commit=off"]
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: demo
+      # Practice data only, on a network only backend-demo and nginx are on.
+      POSTGRES_PASSWORD: demo
+      # Must end in _demo: the reset refuses to empty any other database (backend/src/demo/mode.ts).
+      POSTGRES_DB: anagroci_demo
+    volumes:
+      - pgdata-demo:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U demo -d anagroci_demo"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    networks: [demo-net]
+
+  backend-demo:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile.prod
+    restart: unless-stopped
+    # With no password set it waits instead of failing over and over; the demo is then simply not there.
+    command:
+      - sh
+      - -c
+      - >-
+        if [ -z "$$DEMO_PASSWORD" ]; then echo "DEMO_MODE_PASSWORD is not set: demo mode is off."; exec sleep infinity; fi;
+        npx prisma migrate deploy && npx tsx prisma/seedDemo.ts && npx tsx src/server.ts
+    environment:
+      DATABASE_URL: postgresql://demo:demo@db-demo:5432/anagroci_demo?schema=public
+      PORT: "3000"
+      CORS_ORIGIN: https://${DOMAIN:-pjs.agilemorph.in}
+      DEMO_MODE: "true"
+      # The one password every practice account shares. The page is on the internet, so it has no default: without it only the
+      # demo stays down. Its own variable, not the real backend's DEMO_PASSWORD: a whole class knows this one.
+      DEMO_PASSWORD: ${DEMO_MODE_PASSWORD:-}
+      # Reading fiche photos costs money per photo, so the demo doesn't unless it is given a key of its own.
+      ANTHROPIC_API_KEY: ${DEMO_ANTHROPIC_API_KEY:-}
+      COOKIE_SECURE: "true"
+    depends_on:
+      db-demo:
+        condition: service_healthy
+    networks: [demo-net]
+
   nginx:
     build:
       context: .
       dockerfile: frontend/Dockerfile.prod
     restart: unless-stopped
     depends_on: [backend]
-    networks: [pjs-net]
+    networks: [pjs-net, demo-net]
     labels:
       - traefik.enable=true
       - traefik.http.routers.pjs.rule=Host(`${DOMAIN:-pjs.agilemorph.in}`)
@@ -76,4 +129,5 @@ services:
       - traefik.http.services.pjs.loadbalancer.server.port=8080
 
 volumes:
+  pgdata-demo:
   pgdata:

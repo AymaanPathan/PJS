@@ -1,3 +1,4 @@
+import { storageKey } from "../config/appMode";
 import { createContext, useContext, useEffect, useMemo } from "react";
 import { Link, Navigate, Outlet, matchPath, useLocation, useNavigate, useParams } from "react-router-dom";
 import { ALL_SITES, ALL_SITES_SLUG, siteForWarehouse, sitesFrom, warehouseSlug, type SiteConfig, type SiteSlug } from "../config/sites";
@@ -76,7 +77,7 @@ export function useSwitchSite() {
   };
 }
 
-const LAST_SITE_KEY = "anagroci.lastSite";
+const LAST_SITE_KEY = storageKey("anagroci.lastSite");
 
 function readLastSite(): string | null {
   try {

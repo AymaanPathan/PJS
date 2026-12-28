@@ -1,4 +1,7 @@
 import { useState, type FormEvent } from "react";
+import { buttonClass } from "../components/ui/Button";
+import { Pill } from "../components/ui/Pill";
+import { DEMO_ROOT, IS_DEMO } from "../config/appMode";
 import { ApiError } from "../repository/api";
 import { useAuth } from "../state/AuthContext";
 
@@ -35,6 +38,7 @@ export function LoginPage() {
             <div className="font-bold text-[16px] tracking-tight text-warmstone-900">ANAGROCI</div>
             <div className="text-[12px] font-medium text-warmstone-500">RCN Tracking · sign in</div>
           </div>
+          {IS_DEMO && <div className="ml-auto shrink-0"><Pill tone="decision" label="Demo mode" /></div>}
         </div>
         <div>
           <label htmlFor="login-username" className="block text-[12.5px] font-semibold text-warmstone-700 mb-1.5">Username</label>
@@ -52,6 +56,7 @@ export function LoginPage() {
         >
           {busy ? "Signing in…" : "Sign in"}
         </button>
+        <a href={IS_DEMO ? "/" : `${DEMO_ROOT}/`} className={`${buttonClass("secondary")} w-full`}>{IS_DEMO ? "Leave demo" : "Demo mode"}</a>
       </form>
     </div>
   );

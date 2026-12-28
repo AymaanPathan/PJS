@@ -7,6 +7,7 @@
  * in its effect, and children's effects run before their parent's, so an effect here would be too late
  * for the first read.
  */
+import { storageKey } from "../config/appMode";
 import { createContext, useContext, useState, type ReactNode } from "react";
 import { Outlet } from "react-router-dom";
 import { setProductionFactory } from "../repository/api";
@@ -14,7 +15,7 @@ import { listSites } from "@anagroci/contract/domain/siteType";
 import { useMe } from "./AuthContext";
 import { useTracking } from "./TrackingContext";
 
-const STORAGE_KEY = "anagroci.productionFactory";
+const STORAGE_KEY = storageKey("anagroci.productionFactory");
 
 interface ProductionFactory {
   /** The factory every Batch & Intake call is for; undefined for a non-admin (the API uses theirs). */

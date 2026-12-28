@@ -16,6 +16,7 @@ import { canReadDashboard, canReadWarehouseFeeds, QUALITY_CHECK_VIEWERS, canOpen
 import { Layout } from "./components/Layout";
 import { TrackingProvider, useTracking } from "./state/TrackingContext";
 import { PendingApprovalsProvider } from "./state/PendingApprovals";
+import { APP_ROOT } from "./config/appMode";
 import { LiveUpdatesProvider } from "./state/LiveUpdates";
 import { APPROVERS } from "./config/nav";
 import { SiteLayout } from "./state/SiteContext";
@@ -339,7 +340,7 @@ function AuthGate() {
 export default function App() {
   return (
     <AuthProvider>
-      <BrowserRouter>
+      <BrowserRouter basename={APP_ROOT || undefined}>
         <AuthGate />
       </BrowserRouter>
     </AuthProvider>

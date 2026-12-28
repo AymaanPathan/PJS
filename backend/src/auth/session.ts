@@ -3,8 +3,12 @@
 import { createHash, randomBytes } from "node:crypto";
 import type { User } from "@prisma/client";
 import { prisma } from "../db.js";
+import { DEMO_MODE } from "../demo/mode.js";
 
-export const SESSION_COOKIE = "anagroci_session";
+// The demo shares the real app's host, so its cookie has its own name and is only sent under /demo: signing in or out of
+// one never touches the other.
+export const SESSION_COOKIE = DEMO_MODE ? "anagroci_demo_session" : "anagroci_session";
+export const SESSION_PATH = DEMO_MODE ? "/demo" : "/";
 const SESSION_TTL_MS = 12 * 60 * 60 * 1000;
 
 const sha256 = (s: string) => createHash("sha256").update(s).digest("hex");

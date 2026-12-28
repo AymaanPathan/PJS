@@ -21,6 +21,9 @@ src/stageStore.ts       The bridge between the 16 normalized stage tables and th
                         stageData object. This is where round-trip fidelity lives or dies — read
                         its header comment before changing it.
 src/serialize.ts        toReceiptRecord(): row -> wire shape, with status attached (never stored).
+src/demo/               Demo mode (docs/DEMO_MODE.md): the practice data and its reset. Only loaded into a "*_demo"
+                        database by a server with DEMO_MODE=true. A new rule or a renamed sheet column can stop the practice
+                        data loading: tests/demoData.test.ts says so.
 prisma/schema.prisma    63 models. The 16 stage tables and 25 production tables are GENERATED (see
                         packages/contract's gen-prisma-models.ts / gen-production-map.ts) — don't
                         hand-edit their columns; regenerate.
