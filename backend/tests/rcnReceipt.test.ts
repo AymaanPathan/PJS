@@ -475,7 +475,7 @@ describe("The day-end weights take the load out of its warehouse bin", () => {
       // One more pallet of 100 kg and 1 bag (0.65 kg): 4,911.05 + 99.35.
       const more = await call("pi", "POST", `/api/production/rcn-receipts/${id}/pallets`, { grossKg: "100", bags: "1", bagsKg: "0.65", factoryBin: "ANA-10" });
       expect(more.statusCode).toBe(422);
-      expect(more.json().error).toMatch(/^This pallet on RR-RRT-2026-0001: Bin RRT-03B holds 3,400 kg, less than this load's 5,010.4 kg\. It can't be taken out of the Bin/);
+      expect(more.json().error).toMatch(/^Not enough RCN in warehouse bin RRT-03B: 5,010\.4 kg needed, 3,400 kg available\./);
       expect((await load()).pallets).toHaveLength(3);
       // Less out of the Bin is never refused, so a Bin already below zero can still be put right.
       expect((await call("pi", "PUT", `/api/production/rcn-pallets/${first.id}`, { grossKg: "2208.9", bags: "30", bagsKg: "19.5", factoryBin: first.factoryBin })).statusCode).toBe(200);

@@ -14,7 +14,7 @@ import {
 } from "@anagroci/contract/domain/dayEndWeights";
 import { finalWeightError } from "@anagroci/contract/domain/rcnWeighing";
 import { productionLoadStockProblem } from "@anagroci/contract/domain/productionBatch";
-import { isIsoDate } from "@anagroci/contract/domain/dateFormat";
+import { formatDate, isIsoDate } from "@anagroci/contract/domain/dateFormat";
 import type { DayEndInput, DayEndRecord, ProductionBinTakeOut, ProductionBinsView, TakeOutInput } from "@anagroci/contract/types/productionBins";
 import { prisma } from "../../db.js";
 import { ValidationError } from "../../domain/validation.js";
@@ -175,7 +175,7 @@ export async function assertStocksAfter(db: Prisma.TransactionClient, site: stri
       for (const [bin, n] of grew) {
         const held = (stock.get(bin)?.kg ?? 0) + (tookBefore.get(bin) ?? 0);
         const problem = productionLoadStockProblem(bin, held, Math.round(n.kg * 100) / 100);
-        if (problem) throw new ValidationError(`${what}: ${problem}`);
+        if (problem) throw new ValidationError(problem);
       }
     }
   }
@@ -217,7 +217,7 @@ export async function saveDayEnd(site: string, actor: Actor, ref: string, input:
     await tx.dayEndPalletStack.createMany({ data: stacks.map((s) => ({ ...key, weightKg: s.weightKg!.trim(), count: blank(s.count) })) });
     // Gross already sent and cooked turns into its net here, so the silos may now hold less than was cooked: the day's real
     // weights are saved all the same, and the silo stock shows the figure to check (never block a value).
-    await assertStocksAfter(tx, site, before, `The day-end weights of ${factoryBin} on ${date}`, { silosMayDrop: true });
+    await assertStocksAfter(tx, site, before, `The day-end weights of ${factoryBin} on ${formatDate(date)}`, { silosMayDrop: true });
     return batchCode;
   });
   return getProductionBins(site, code);
