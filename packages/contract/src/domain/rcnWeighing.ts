@@ -121,6 +121,8 @@ export interface FinalWeightValues {
   /** Optional: the sheet has dust and voids for BTM 109–130, none after. Blank is "not recorded", not 0. */
   dustKg?: string;
   voidsKg?: string;
+  /** All the jute bags' weight, typed at day end (user, 29 Dec 2026); blank = the pallets' own bags weights added up. */
+  bagsKg?: string;
 }
 
 /**
@@ -131,6 +133,7 @@ export interface FinalWeightProblems {
   stacks: { weightKg?: FieldProblem; count?: FieldProblem }[];
   dustKg?: FieldProblem;
   voidsKg?: FieldProblem;
+  bagsKg?: FieldProblem;
   form?: FieldProblem;
 }
 
@@ -147,14 +150,15 @@ export function finalWeightProblems(
     stacks,
     dustKg: weighingNumber(WEIGHING_NUMBER_RULES.dustKg, v.dustKg, "Dust", false),
     voidsKg: weighingNumber(WEIGHING_NUMBER_RULES.voidsKg, v.voidsKg, "Voids", false),
+    bagsKg: weighingNumber(WEIGHING_NUMBER_RULES.bagsKg, v.bagsKg, "Jute bags weight", false),
   };
   if (pallets.length === 0) out.form = hard("Weigh at least one pallet before the final weight.");
   // Every load in the sheet has a pallet weight, so the net is never left including the pallets.
   else if (!(v.emptyPallets ?? []).some(typed)) out.form = hard("Enter the empty pallets' weight.");
   else {
-    const anyHard = [out.dustKg, out.voidsKg, ...stacks.flatMap((s) => [s.weightKg, s.count])].some((p) => p && !p.soft);
+    const anyHard = [out.dustKg, out.voidsKg, out.bagsKg, ...stacks.flatMap((s) => [s.weightKg, s.count])].some((p) => p && !p.soft);
     if (!anyHard) {
-      const t = weighingTotals(pallets, { emptyPallets: (v.emptyPallets ?? []).map((s) => ({ weightKg: s.weightKg ?? "" })), dustKg: v.dustKg, voidsKg: v.voidsKg });
+      const t = weighingTotals(pallets, { emptyPallets: (v.emptyPallets ?? []).map((s) => ({ weightKg: s.weightKg ?? "" })), dustKg: v.dustKg, voidsKg: v.voidsKg, bagsKg: v.bagsKg });
       if (t.netKg <= 0) out.form = soft(`The empty pallets and bags (${(t.palletKg + t.bagsKg).toLocaleString("en-US")} kg) weigh as much as the whole gross weight. Please check.`);
       else if (t.toSilosKg < 0) out.form = soft(`Dust and voids (${(t.dustKg + t.voidsKg).toLocaleString("en-US")} kg) are more than the net weight received. Please check.`);
     }
@@ -165,14 +169,14 @@ export function finalWeightProblems(
 /** The Final weight form's first problem that keeps it from saving, or null. */
 export function finalWeightError(v: FinalWeightValues, pallets: { grossKg: string; bags: string; bagsKg?: string | null }[]): string | null {
   const p = finalWeightProblems(v, pallets);
-  return [p.form, p.dustKg, p.voidsKg, ...p.stacks.flatMap((s) => [s.weightKg, s.count])].find((x) => x && !x.soft)?.message ?? null;
+  return [p.form, p.dustKg, p.voidsKg, p.bagsKg, ...p.stacks.flatMap((s) => [s.weightKg, s.count])].find((x) => x && !x.soft)?.message ?? null;
 }
 
 export interface WeighingTotals {
   pallets: number;
   bags: number;
   grossKg: number;
-  /** Each pallet's bags' weight as typed (palletBagsKg), summed. */
+  /** The jute bags' weight typed at day end, else each pallet's as typed (palletBagsKg), summed. */
   bagsKg: number;
   /** The empty pallets' weight, summed over the stacks. */
   palletKg: number;
@@ -196,12 +200,12 @@ export function palletBagsKg(p: { bags: string; bagsKg?: string | null }): numbe
 
 export function weighingTotals(
   pallets: { grossKg: string; bags: string; bagsKg?: string | null }[],
-  final: { emptyPallets: { weightKg: string }[]; dustKg?: string; voidsKg?: string } = { emptyPallets: [] },
+  final: { emptyPallets: { weightKg: string }[]; dustKg?: string; voidsKg?: string; bagsKg?: string } = { emptyPallets: [] },
 ): WeighingTotals {
   const sum = (xs: (string | undefined)[]) => xs.reduce((n, x) => n + (num(x) || 0), 0);
   const bags = sum(pallets.map((p) => p.bags));
   const grossKg = kg2(sum(pallets.map((p) => p.grossKg)));
-  const bagsKg = kg2(pallets.reduce((n, p) => n + palletBagsKg(p), 0));
+  const bagsKg = kg2(num(final.bagsKg) || pallets.reduce((n, p) => n + palletBagsKg(p), 0));
   const palletKg = kg2(sum(final.emptyPallets.map((s) => s.weightKg)));
   const netKg = kg2(grossKg - bagsKg - palletKg);
   const dustKg = kg2(num(final.dustKg) || 0);

@@ -540,6 +540,16 @@ describe("The day-end weights take the load out of its warehouse bin", () => {
     expect((await binOf("RRT-10")).issuedKg - before).toBeCloseTo(4482.5, 2);
   });
 
+  // 29 Dec 2026, user: a jute bag weight field on the day-end weights.
+  it("takes the day's jute bags as typed at day end over the pallets' own", async () => {
+    const r = (await call("wi", "POST", "/api/production/rcn-receipts", { batchCode: "RRT-ANA-03B", date: "2026-07-28", btmNo: "128", binCode: "RRT-10" })).json();
+    await call("pi", "POST", `/api/production/rcn-receipts/${r.id}/pallets`, { grossKg: "2300", bags: "30", bagsKg: "19.5", factoryBin: "ANA-10" });
+    const day = await call("pi", "PUT", "/api/production/batches/RRT-ANA-03B/day-ends", { date: "2026-07-28", factoryBin: "ANA-10", emptyPallets: [{ weightKg: "80" }], bagsKg: "21" });
+    expect(day.statusCode, day.body).toBe(200);
+    expect(day.json().dayEnds.find((g: { date: string }) => g.date === "2026-07-28")).toMatchObject({ record: { bagsKg: "21" }, totals: { bagsKg: 21, netKg: 2199 } });
+    expect(await load("pi", r.id)).toMatchObject({ weighing: { closed: true, bagsKg: 21, netKg: 2199 } });
+  });
+
   it("lets the Factory Manager read the load and change nothing", async () => {
     expect((await load("fm")).status).toBe("calibrated");
     expect((await call("fm", "PUT", `/api/production/batches/RRT-ANA-03B/day-ends`, {})).statusCode).toBe(403);

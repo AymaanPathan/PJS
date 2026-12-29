@@ -39,7 +39,7 @@ export function WeighingCard({ receipt, canEdit, onChanged }: {
         )}
         <PalletTable receipt={receipt} editable={canEdit} onChanged={onChanged} />
       </Part>
-      <Part n={2} title="Empty pallets, dust and voids">
+      <Part n={2} title="Empty pallets, jute bags, dust and voids">
         {receipt.finalWeight ? <SavedFinal receipt={receipt} /> : <LoadDayEnds receipt={receipt} />}
       </Part>
       <Part n={3} title="Totals">

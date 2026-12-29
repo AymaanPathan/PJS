@@ -14,6 +14,8 @@ export interface DayEndRecord {
   /** "" when not recorded. */
   dustKg: string;
   voidsKg: string;
+  /** The jute bags' weight typed at day end; "" = the pallets' own added up. */
+  bagsKg: string;
   savedBy: string | null;
   savedAt: string;
 }
@@ -24,6 +26,7 @@ export interface DayEndInput {
   emptyPallets?: { weightKg?: string; count?: string }[];
   dustKg?: string;
   voidsKg?: string;
+  bagsKg?: string;
 }
 
 export interface ProductionBinTakeOut {

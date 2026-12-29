@@ -30,7 +30,7 @@ const blank = (v: string | undefined) => ((v ?? "").trim() === "" ? null : v!.tr
 /** A run's facts as the rules read them: its loads (with their source bin), day-end records and take-outs. */
 export interface RunFacts {
   loads: (LoadFacts & { binCode: string; batchCode: string; finalisedAt: Date | null })[];
-  records: (DayEndFacts & { batchCode: string; dustKg: string | null; voidsKg: string | null; savedAt: Date; savedBy: string | null; stacks: { weightKg: string; count: string | null }[] })[];
+  records: (DayEndFacts & { batchCode: string; dustKg: string | null; voidsKg: string | null; bagsKg: string | null; savedAt: Date; savedBy: string | null; stacks: { weightKg: string; count: string | null }[] })[];
   takeOuts: (TakeOutFacts & { id: number; batchCode: string; createdAt: Date; createdBy: string | null })[];
 }
 
@@ -72,7 +72,7 @@ export async function runFacts(db: Db, batchCodes: string[]): Promise<RunFacts> 
       finalWeight: l.finalisedAt ? { emptyPallets: l.emptyPallets, dustKg: l.dustKg ?? undefined, voidsKg: l.voidsKg ?? undefined } : null,
     })),
     records: records.map((r) => ({
-      batchCode: r.batchCode, date: r.date, factoryBin: r.factoryBin, dustKg: r.dustKg, voidsKg: r.voidsKg, savedAt: r.savedAt,
+      batchCode: r.batchCode, date: r.date, factoryBin: r.factoryBin, dustKg: r.dustKg, voidsKg: r.voidsKg, bagsKg: r.bagsKg, savedAt: r.savedAt,
       savedBy: r.savedBy.displayName, emptyPallets: r.emptyPallets.map((s) => ({ weightKg: s.weightKg })), stacks: r.emptyPallets,
     })),
     takeOuts: takeOuts.map((t) => ({ id: t.id, batchCode: t.batchCode, date: t.date, factoryBin: t.factoryBin, kg: t.kg, basis: t.basis, createdAt: t.createdAt, createdBy: t.createdBy.displayName })),
@@ -105,7 +105,7 @@ function recordView(r: RunFacts["records"][number]): DayEndRecord {
   return {
     batchCode: r.batchCode, date: r.date, factoryBin: r.factoryBin,
     emptyPallets: r.stacks.map((s) => ({ weightKg: s.weightKg, count: s.count ?? "" })),
-    dustKg: r.dustKg ?? "", voidsKg: r.voidsKg ?? "", savedBy: r.savedBy, savedAt: r.savedAt.toISOString(),
+    dustKg: r.dustKg ?? "", voidsKg: r.voidsKg ?? "", bagsKg: r.bagsKg ?? "", savedBy: r.savedBy, savedAt: r.savedAt.toISOString(),
   };
 }
 
@@ -212,7 +212,7 @@ export async function saveDayEnd(site: string, actor: Actor, ref: string, input:
 
     const key = { batchCode, date, factoryBin };
     const stacks = (input.emptyPallets ?? []).filter((s) => blank(s.weightKg) !== null);
-    const data = { dustKg: blank(input.dustKg), voidsKg: blank(input.voidsKg), savedById: actor.id, savedAt: new Date() };
+    const data = { dustKg: blank(input.dustKg), voidsKg: blank(input.voidsKg), bagsKg: blank(input.bagsKg), savedById: actor.id, savedAt: new Date() };
     await tx.dayEndWeight.create({ data: { ...key, ...data } });
     await tx.dayEndPalletStack.createMany({ data: stacks.map((s) => ({ ...key, weightKg: s.weightKg!.trim(), count: blank(s.count) })) });
     // Gross already sent and cooked turns into its net here, so the silos may now hold less than was cooked: the day's real

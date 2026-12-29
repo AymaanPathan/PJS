@@ -42,6 +42,8 @@ export interface DayEndFacts extends DayEndKey {
   emptyPallets: { weightKg: string }[];
   dustKg?: string | null;
   voidsKg?: string | null;
+  /** The jute bags' weight typed at day end (29 Dec 2026); blank = what the pallets' own bags weights add up to. */
+  bagsKg?: string | null;
 }
 
 interface PalletFacts { grossKg: string; bags: string; bagsKg?: string | null; factoryBin: string }
@@ -115,7 +117,7 @@ export function dayEndGroups<R extends DayEndFacts>(loads: LoadFacts[], records:
     }
   }
   for (const g of groups.values()) {
-    g.totals = weighingTotals(g.pallets, g.record ? { emptyPallets: g.record.emptyPallets, dustKg: g.record.dustKg ?? undefined, voidsKg: g.record.voidsKg ?? undefined } : undefined);
+    g.totals = weighingTotals(g.pallets, g.record ? { emptyPallets: g.record.emptyPallets, dustKg: g.record.dustKg ?? undefined, voidsKg: g.record.voidsKg ?? undefined, bagsKg: g.record.bagsKg ?? undefined } : undefined);
   }
   return [...groups.values()].sort((a, b) => (a.date === b.date ? a.factoryBin.localeCompare(b.factoryBin) : b.date.localeCompare(a.date)));
 }
@@ -128,12 +130,21 @@ export function loadWeighings(loads: LoadFacts[], records: DayEndFacts[]): Map<s
   const out = new Map<string, LoadWeighing>();
   // Each load's share of the empty pallets of each saved day-end.
   const shares = new Map<string, number>();
+  // And of a bags' weight typed at day end: what it moves the load's bags by, from its own pallets' figure.
+  const bagsMoved = new Map<string, number>();
   const byId = new Map(loads.map((l) => [l.id, l]));
   for (const g of dayEndGroups(loads, records)) {
     if (!g.record) continue;
-    const gross = g.loadIds.map((id) => byId.get(id)!.pallets.filter((p) => dayEndKey(g.date, p.factoryBin) === dayEndKey(g.date, g.factoryBin)).reduce((n, p) => n + num(p.grossKg), 0));
+    const palletsIn = g.loadIds.map((id) => byId.get(id)!.pallets.filter((p) => dayEndKey(g.date, p.factoryBin) === dayEndKey(g.date, g.factoryBin)));
+    const gross = palletsIn.map((ps) => ps.reduce((n, p) => n + num(p.grossKg), 0));
     const pallet = shareOut(g.totals.palletKg, gross);
     g.loadIds.forEach((id, i) => shares.set(id, (shares.get(id) ?? 0) + pallet[i]!));
+    if (num(g.record.bagsKg)) {
+      // Shared by the bags' weight each load's pallets had, so the loads still add up to the day's figure.
+      const own = palletsIn.map((ps) => ps.reduce((n, p) => n + palletBagsKg(p), 0));
+      const bags = shareOut(g.totals.bagsKg, own);
+      g.loadIds.forEach((id, i) => bagsMoved.set(id, (bagsMoved.get(id) ?? 0) + bags[i]! - own[i]!));
+    }
   }
 
   const saved = new Set(records.map((r) => dayEndKey(r.date, r.factoryBin)));
@@ -146,9 +157,10 @@ export function loadWeighings(loads: LoadFacts[], records: DayEndFacts[]): Map<s
     const keys = [...new Set(load.pallets.map((p) => dayEndKey(load.date, p.factoryBin)))];
     const waitingFor = keys.filter((k) => !saved.has(k)).map((k) => ({ date: load.date, factoryBin: k.split("|")[1]! }));
     const palletKg = kg2(shares.get(load.id) ?? 0);
-    const netKg = kg2(base.grossKg - base.bagsKg - palletKg);
+    const bagsKg = kg2(base.bagsKg + (bagsMoved.get(load.id) ?? 0));
+    const netKg = kg2(base.grossKg - bagsKg - palletKg);
     out.set(load.id, {
-      ...base, palletKg, netKg, dustKg: 0, voidsKg: 0, toSilosKg: 0,
+      ...base, bagsKg, palletKg, netKg, dustKg: 0, voidsKg: 0, toSilosKg: 0,
       closed: load.pallets.length > 0 && waitingFor.length === 0,
       source: load.pallets.length ? "day_end" : "none",
       waitingFor,
