@@ -64,15 +64,7 @@ export function NewProductionRunPage() {
         <input type="checkbox" disabled={Boolean(unavailableReason(b, words))} checked={selected.includes(b.binCode)} onChange={() => toggle(b.binCode)} aria-label={`Select ${b.binCode}`} />
       ),
     },
-    {
-      ...textCol<AvailableBin>("Bin", (b) => b.binCode, { mono: true, strong: true }),
-      render: (b) => (
-        <span>
-          <span className="block font-mono font-semibold">{b.binCode}</span>
-          {b.lotsKept > 0 && <span className="block text-[11px] font-semibold text-ambernut-700">{b.lotsKept} Lot{b.lotsKept === 1 ? " is" : "s are"} being kept in the warehouse and {b.lotsKept === 1 ? "isn't" : "aren't"} counted</span>}
-        </span>
-      ),
-    },
+    textCol("Bin", (b) => b.binCode, { mono: true, strong: true }),
     textCol("Warehouse", (b) => b.store, { mono: true }),
     // The Bin's quality, not its trucks (26 Nov 2026, user): production picks Bins by moisture and KOR.
     ...binQualityColumns<AvailableBin>((b) => b.lots),

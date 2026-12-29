@@ -484,16 +484,6 @@ export function productionReadinessNotice(gaps: string[]): string | undefined {
   return gaps.length ? `Before this Lot can be marked ready for production: ${gaps.join(", ")}.` : undefined;
 }
 
-/** Lots marked "Keep in warehouse", per bin: physically there, but not in the stock a batch plans from. */
-export function keptLotsByBin(receipts: ReceiptRecord[]): Map<string, number> {
-  const kept = new Map<string, number>();
-  for (const r of receipts) {
-    if (r.branches["n-xferdec"] !== "stays") continue;
-    for (const code of binsOfLot(r)) kept.set(code, (kept.get(code) ?? 0) + 1);
-  }
-  return kept;
-}
-
 /**
  * The stock of each warehouse bin, worked out from the procurement receipts — never stored, so it
  * can't drift from the Lots it is made of.
