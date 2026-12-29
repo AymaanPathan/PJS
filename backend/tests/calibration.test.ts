@@ -121,6 +121,11 @@ describe("Intake & Calibration, one stage", () => {
     expect(tooMuch.json().error).toMatch(/^Production bin ANA-01 holds 136,722.5 kg, less than the 136,723 kg sent to the silos/);
     expect((await call("wi", "POST", `/api/production/batches/${BATCH}/take-outs`, { date: "2026-07-25", factoryBin: "ANA-01", kg: "1" })).statusCode).toBe(403);
     expect((await call("wi", "GET", `/api/production/batches/${BATCH}/production-bins`)).statusCode).toBe(403);
+    // The warehouse reads the day-end alone (user, 29 Dec 2026): not the bins' stock or what went to the silos. It never writes it.
+    const summary = await call("wi", "GET", `/api/production/batches/${BATCH}/day-ends`);
+    expect(summary.statusCode, summary.body).toBe(200);
+    expect(Object.keys(summary.json())).toEqual(["dayEnds"]);
+    expect(summary.json().dayEnds[0]).toMatchObject({ factoryBin: "ANA-01", record: { bagsKg: "19.5", savedBy: expect.any(String) }, totals: { bagsKg: 19.5, palletKg: 2000, netKg: 137980.5, dustKg: 1250, voidsKg: 8 } });
     const out = await call("pi", "POST", `/api/production/batches/${BATCH}/take-outs`, { date: "2026-07-25", factoryBin: "ANA-01", kg: String(TO_SILOS) });
     expect(out.statusCode, out.body).toBe(201);
     expect(out.json().bins[0]).toMatchObject({ outKg: TO_SILOS, balanceKg: 0 });

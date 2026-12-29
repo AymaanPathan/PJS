@@ -15,7 +15,7 @@ import {
 import { finalWeightError } from "@anagroci/contract/domain/rcnWeighing";
 import { productionLoadStockProblem } from "@anagroci/contract/domain/productionBatch";
 import { formatDate, isIsoDate } from "@anagroci/contract/domain/dateFormat";
-import type { DayEndInput, DayEndRecord, ProductionBinTakeOut, ProductionBinsView, TakeOutInput } from "@anagroci/contract/types/productionBins";
+import type { DayEndInput, DayEndRecord, DayEndSummary, ProductionBinTakeOut, ProductionBinsView, TakeOutInput } from "@anagroci/contract/types/productionBins";
 import { prisma } from "../../db.js";
 import { ValidationError } from "../../domain/validation.js";
 import { procurementBinStock, runWhere } from "./batches.js";
@@ -118,12 +118,20 @@ async function runCode(db: Db, site: string, ref: string): Promise<string> {
   return run.code;
 }
 
+const dayEndsView = (facts: RunFacts) =>
+  dayEndGroups(facts.loads, facts.records.map((r) => ({ ...recordView(r), emptyPallets: r.stacks.map((s) => ({ weightKg: s.weightKg, count: s.count ?? "" })) })));
+
+/** The run's day-ends alone, for the warehouse team too (contract DayEndSummary). */
+export async function getDayEndSummary(site: string, ref: string): Promise<DayEndSummary> {
+  return { dayEnds: dayEndsView(await runFacts(prisma, [await runCode(prisma, site, ref)])) };
+}
+
 /** The run's production bins: each day-end, each bin's stock, each take-out. */
 export async function getProductionBins(site: string, ref: string): Promise<ProductionBinsView> {
   const code = await runCode(prisma, site, ref);
   const facts = await runFacts(prisma, [code]);
   return {
-    dayEnds: dayEndGroups(facts.loads, facts.records.map((r) => ({ ...recordView(r), emptyPallets: r.stacks.map((s) => ({ weightKg: s.weightKg, count: s.count ?? "" })) }))),
+    dayEnds: dayEndsView(facts),
     bins: productionBinStock(facts.loads, facts.records, facts.takeOuts),
     takeOuts: [...facts.takeOuts].reverse().map(takeOutView),
   };

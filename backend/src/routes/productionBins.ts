@@ -1,12 +1,13 @@
 /**
  * Production bins (1 Dec 2026): each day's empty pallets, dust and voids per production bin, and RCN taken out of a production
  * bin for calibration. Thin, like calibration.ts. The production team sees them; Admin and the Production Incharge record them.
- * The warehouse team never reaches them (18 Nov 2026: "the warehouse guy will not see the entire production process").
+ * The warehouse team never reaches them (18 Nov 2026: "the warehouse guy will not see the entire production process"), but for
+ * one thing: the day-end summary, read only (user, 29 Dec 2026).
  */
 import type { FastifyInstance } from "fastify";
 import type { DayEndInput, TakeOutInput } from "@anagroci/contract/types/productionBins";
 import { currentUser, requireRole } from "../auth/plugin.js";
-import { addTakeOut, deleteTakeOut, getProductionBins, saveDayEnd } from "../services/production/productionBins.js";
+import { addTakeOut, deleteTakeOut, getDayEndSummary, getProductionBins, saveDayEnd } from "../services/production/productionBins.js";
 import { getBinStockReport } from "../services/production/binStock.js";
 import { addFactoryBin, listFactoryBins } from "../services/production/factoryBins.js";
 import { siteFor } from "./productionBatches.js";
@@ -28,6 +29,10 @@ export async function productionBinRoutes(app: FastifyInstance) {
   app.post("/api/production/factory-bins", production, async (req, reply) =>
     reply.code(201).send(await addFactoryBin(await siteFor(req), currentUser(req), (req.body ?? {}) as { code?: string })));
 
+  app.get("/api/production/batches/:code/day-ends", { preHandler: requireRole("admin", "warehouse_incharge", "production_incharge", "factory_manager") }, async (req) => {
+    const { code } = req.params as { code: string };
+    return getDayEndSummary(await siteFor(req), code);
+  });
   app.put("/api/production/batches/:code/day-ends", production, async (req) => {
     const { code } = req.params as { code: string };
     return saveDayEnd(await siteFor(req), currentUser(req), code, (req.body ?? {}) as DayEndInput);

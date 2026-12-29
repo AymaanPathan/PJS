@@ -57,6 +57,12 @@ export interface ProductionBinsView {
   takeOuts: ProductionBinTakeOut[];
 }
 
+/**
+ * The day-end summary the warehouse team reads (user, 29 Dec 2026): what production weighed at day end, which is what left
+ * their bins. The day-ends alone: a bin's stock and what went on to the silos stay production's (18 Nov 2026).
+ */
+export type DayEndSummary = Pick<ProductionBinsView, "dayEnds">;
+
 /** The production bin stock report (domain/binStockReport.ts): every production bin's ledger at the factory, and its stock now. */
 export interface BinStockReport {
   /** Oldest first, one line per day × production bin with a movement. */
