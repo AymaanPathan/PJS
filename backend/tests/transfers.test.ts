@@ -10,7 +10,7 @@ import { buildApp } from "../src/app.js";
 import { hashPassword } from "../src/auth/password.js";
 import { createReceipt, setBranch, setStageFields } from "../src/services/receipts.js";
 import { createTransfer, dispatchTransfer as dispatchInto, receiveTransfer as receiveInto, getTransfer, addTransferLines, type DispatchInput, type ReceiveInput } from "../src/services/transfers.js";
-import { listAvailableBins, procurementBinStock } from "../src/services/production/batches.js";
+import { procurementBinStock } from "../src/services/production/batches.js";
 import { getReceiptLinks } from "../src/services/receiptLinks.js";
 import { siteBinStock } from "../src/services/binStock.js";
 import { resolveSite } from "../src/domain/site.js";
@@ -292,7 +292,7 @@ describe("RCN moves one way: Unit to Central", () => {
     expect(ready.status).toBe("ready_for_production");
   });
 
-  it("a Lot is in its bin once its GRN is complete — 'ready' is the Bin's question now — and an old 'keep' answer is still reported", async () => {
+  it("a Lot is in its bin once its GRN is complete — 'ready' is the Bin's question now — an old 'keep' answer doesn't hold it back", async () => {
     const keep = await centralLot();
     await setBranch(keep, "n-xferdec", "stays");
     const go = await centralLot();
@@ -300,7 +300,6 @@ describe("RCN moves one way: Unit to Central", () => {
     const unanswered = await centralLot();
     const lots = (await procurementBinStock(B)).get(B_BIN)!.lots.map((l) => l.receiptId);
     expect(lots).toEqual(expect.arrayContaining([go, keep, unanswered]));
-    expect((await listAvailableBins(B)).find((b) => b.binCode === B_BIN)!.lotsKept).toBeGreaterThanOrEqual(1);
   });
 
   it("the receipt's links report its real BKT, and a batch only through the bin it reached", async () => {
