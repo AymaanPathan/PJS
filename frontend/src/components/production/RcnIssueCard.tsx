@@ -15,14 +15,13 @@ import type { RcnReceipt } from "@anagroci/contract/types/rcnReceipt";
 
 /** The unit after each number's label, as the sheet's columns give it. */
 const UNIT: Partial<Record<RcnIssueField, string>> = {
-  avgBagKg: "kg", avgPalletKg: "kg", bagsKgTyped: "kg", palletKgTyped: "kg",
+  avgBagKg: "kg", avgPalletKg: "kg", palletKgTyped: "kg",
 };
 const withUnit = (f: RcnIssueField) => `${RCN_ISSUE_LABELS[f]}${UNIT[f] ? ` (${UNIT[f]})` : ""}`;
 
 /** The worked-out figure each typed-over field stands for, and how it is worked out. */
-type TypedField = "bagsKgTyped" | "palletKgTyped";
-const WORKED_OUT: Record<TypedField, { figure: "bagsKg" | "palletKg"; how: string }> = {
-  bagsKgTyped: { figure: "bagsKg", how: "bags issued × average bag weight" },
+type TypedField = "palletKgTyped";
+const WORKED_OUT: Record<TypedField, { figure: "palletKg"; how: string }> = {
   palletKgTyped: { figure: "palletKg", how: "pallets × average pallet weight" },
 };
 
@@ -31,7 +30,7 @@ const emptyValues = (): RcnIssueValues => Object.fromEntries(RCN_ISSUE_FIELDS.ma
 /**
  * The warehouse's issue of the load to production: its row of the client's "Factory Warehouse RCN Transfer to Production
  * Report" (contract domain/rcnIssue.ts). The warehouse types its bags and pallets; it doesn't weigh the load, so
- * the form asks for no gross or net (user, 29 Dec 2026) and the load's weight shown is production's. A load from the client's
+ * the form asks for no gross, net or bags weight (user, 29 Dec 2026) and the weights shown are production's day-end ones. A load from the client's
  * uploaded report has both, shown as the report gave them. Saved again to correct it. The sheet's quality
  * columns are not asked for at issue (user, 8 Dec 2026): the load's one quality check is its Quality check step.
  */
@@ -62,7 +61,7 @@ export function RcnIssueCard({ receipt, canEdit, onChanged }: { receipt: RcnRece
         <Value label="Bags in stock after drying" value={show("bagsInStock")} />
         <Value label="Bags issued" value={show("bags")} />
         <Value label="Average empty bag weight" value={issue.avgBagKg ? `${issue.avgBagKg} kg` : "-"} />
-        <Value label="Bags weight" value={issue.bagsKg === null ? "-" : formatKg(issue.bagsKg)} calculated={!issue.bagsKgTyped} typed={Boolean(issue.bagsKgTyped)} />
+        {issue.grossKg && <Value label="Bags weight, from the uploaded report" value={issue.bagsKg === null ? "-" : formatKg(issue.bagsKg)} calculated={!issue.bagsKgTyped} typed={Boolean(issue.bagsKgTyped)} />}
         <Value label="Pallets" value={show("pallets")} />
         <Value label="Average pallet weight" value={issue.avgPalletKg ? `${issue.avgPalletKg} kg` : "-"} />
         <Value label="Pallet weight" value={issue.palletKg === null ? "-" : formatKg(issue.palletKg)} calculated={!issue.palletKgTyped} typed={Boolean(issue.palletKgTyped)} />
@@ -70,6 +69,7 @@ export function RcnIssueCard({ receipt, canEdit, onChanged }: { receipt: RcnRece
       <Section title="Weight">
         {issue.grossKg && <Value label="Gross weight with jute bags, from the uploaded report" value={formatKg(Number(issue.grossKg))} />}
         {issue.netKg !== null && <Value label="Net issued (without jute bags)" value={formatKg(issue.netKg)} calculated={!issue.netKgTyped} typed={Boolean(issue.netKgTyped)} strong />}
+        <Value label="Jute bags, weighed by production" value={receipt.weighing.closed ? formatKg(receipt.weighing.bagsKg) : receipt.pallets.length ? "Pending day-end weights" : "Not weighed yet"} />
         <Value label="Received by production (net)" value={receipt.weighing.closed ? formatKg(receipt.weighing.netKg) : receipt.pallets.length ? "Pending day-end weights" : "Not weighed yet"} />
         {issue.netKg !== null && <Value label="Diff in issue" value={diff === null ? "-" : formatKgDiff(diff)} calculated strong />}
       </Section>
@@ -145,7 +145,6 @@ function IssueForm({ receipt, onDone }: { receipt: RcnReceipt; onDone: (saved: b
         {num("bagsInStock", "e.g. 644", "In the bin after drying.")}
         {num("bags", "e.g. 644")}
         {num("avgBagKg", "e.g. 0.69", "One empty jute bag.")}
-        {calculated("bagsKgTyped")}
         {num("pallets", "e.g. 25")}
         {num("avgPalletKg", "e.g. 71.32", "One empty pallet.")}
         {calculated("palletKgTyped")}
