@@ -287,10 +287,11 @@ describe("Lots that arrived on a BKT", () => {
 describe("a production load and its Bin's stock", () => {
   it("is allowed up to exactly what the Bin holds, and refused beyond it", () => {
     expect(productionLoadStockProblem("BIN-03B", 5000, 5000)).toBeNull();
-    expect(productionLoadStockProblem("BIN-03B", 5000, 5000.01)).toMatch(/^Bin BIN-03B holds 5,000 kg, less than this load's 5,000.01 kg\. It can't be taken out of the Bin/);
+    expect(productionLoadStockProblem("BIN-03B", 5000, 5000.01)).toBe("Not enough RCN in warehouse bin BIN-03B: 5,000.01 kg needed, 5,000 kg available. Ask the Warehouse Incharge to check this bin's stock.");
   });
 
-  it("says so when the Bin is already below zero, and never claims it holds less than nothing", () => {
-    expect(productionLoadStockProblem("BIN-10", -2890.25, 100)).toMatch(/^Bin BIN-10 holds 0 kg \(its stock is already -2,890.25 kg\)/);
+  it("shows the Bin's stock as it is when it is empty or already below zero", () => {
+    expect(productionLoadStockProblem("BIN-10", -2890.25, 100)).toMatch(/100 kg needed, -2,890\.25 kg available/);
+    expect(productionLoadStockProblem("BIN-03C", 0, 40477.5)).toMatch(/40,477\.5 kg needed, 0 kg available/);
   });
 });

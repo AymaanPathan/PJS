@@ -108,7 +108,7 @@ describe("Intake & Calibration, one stage", () => {
   // 1 Dec 2026: production runs by production bin. The day's empty pallets, dust and voids are the production bin's day-end
   // weights; RCN reaches the silos only when it is taken out of the production bin for calibration.
   it("the day-end weights put the net in the production bin; a take-out moves it into this run's silos, both in the history", async () => {
-    const day = await call("pi", "PUT", `/api/production/batches/${BATCH}/day-ends`, { date: "2026-07-25", factoryBin: "ANA-01", emptyPallets: [{ weightKg: "2000" }], dustKg: "1250", voidsKg: "8" });
+    const day = await call("pi", "PUT", `/api/production/batches/${BATCH}/day-ends`, { date: "2026-07-25", factoryBin: "ANA-01", emptyPallets: [{ weightKg: "2000" }], bagsKg: "19.5", dustKg: "1250", voidsKg: "8" });
     expect(day.statusCode, day.body).toBe(200);
     // 140,000 − 19.5 bags − 2,000 pallets = 137,980.5 in; − 1,258 dust and voids = 136,722.5 in the bin.
     expect(day.json().bins).toEqual([expect.objectContaining({ factoryBin: "ANA-01", inKg: 137980.5, dustKg: 1250, voidsKg: 8, outKg: 0, balanceKg: TO_SILOS })]);
@@ -121,12 +121,17 @@ describe("Intake & Calibration, one stage", () => {
     expect(tooMuch.json().error).toMatch(/^Production bin ANA-01 holds 136,722.5 kg, less than the 136,723 kg sent to the silos/);
     expect((await call("wi", "POST", `/api/production/batches/${BATCH}/take-outs`, { date: "2026-07-25", factoryBin: "ANA-01", kg: "1" })).statusCode).toBe(403);
     expect((await call("wi", "GET", `/api/production/batches/${BATCH}/production-bins`)).statusCode).toBe(403);
+    // The warehouse reads the day-end alone (user, 29 Dec 2026): not the bins' stock or what went to the silos. It never writes it.
+    const summary = await call("wi", "GET", `/api/production/batches/${BATCH}/day-ends`);
+    expect(summary.statusCode, summary.body).toBe(200);
+    expect(Object.keys(summary.json())).toEqual(["dayEnds"]);
+    expect(summary.json().dayEnds[0]).toMatchObject({ factoryBin: "ANA-01", record: { bagsKg: "19.5", savedBy: expect.any(String) }, totals: { bagsKg: 19.5, palletKg: 2000, netKg: 137980.5, dustKg: 1250, voidsKg: 8 } });
     const out = await call("pi", "POST", `/api/production/batches/${BATCH}/take-outs`, { date: "2026-07-25", factoryBin: "ANA-01", kg: String(TO_SILOS) });
     expect(out.statusCode, out.body).toBe(201);
     expect(out.json().bins[0]).toMatchObject({ outKg: TO_SILOS, balanceKg: 0 });
     expect((await calibration()).silos).toEqual({ inKg: TO_SILOS, cookedKg: 0, stockKg: TO_SILOS, pendingGrossKg: 0 });
     const texts = (await call("pi", "GET", `/api/production/batches/${BATCH}`)).json().history.map((h: { text: string }) => h.text);
-    expect(texts).toContain("Day-end weights of production bin ANA-01 on 2026-07-25: empty pallets 2,000 kg, dust 1,250 kg, voids 8 kg");
+    expect(texts).toContain("Day-end weights of production bin ANA-01 on 2026-07-25: empty pallets 2,000 kg, jute bags 19.5 kg, dust 1,250 kg, voids 8 kg");
     expect(texts).toContain("136,722.5 kg sent from production bin ANA-01 to the silos (2026-07-25)");
   });
 

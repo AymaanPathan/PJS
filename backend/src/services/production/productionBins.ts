@@ -14,8 +14,8 @@ import {
 } from "@anagroci/contract/domain/dayEndWeights";
 import { finalWeightError } from "@anagroci/contract/domain/rcnWeighing";
 import { productionLoadStockProblem } from "@anagroci/contract/domain/productionBatch";
-import { isIsoDate } from "@anagroci/contract/domain/dateFormat";
-import type { DayEndInput, DayEndRecord, ProductionBinTakeOut, ProductionBinsView, TakeOutInput } from "@anagroci/contract/types/productionBins";
+import { formatDate, isIsoDate } from "@anagroci/contract/domain/dateFormat";
+import type { DayEndInput, DayEndRecord, DayEndSummary, ProductionBinTakeOut, ProductionBinsView, TakeOutInput } from "@anagroci/contract/types/productionBins";
 import { prisma } from "../../db.js";
 import { ValidationError } from "../../domain/validation.js";
 import { procurementBinStock, runWhere } from "./batches.js";
@@ -30,7 +30,7 @@ const blank = (v: string | undefined) => ((v ?? "").trim() === "" ? null : v!.tr
 /** A run's facts as the rules read them: its loads (with their source bin), day-end records and take-outs. */
 export interface RunFacts {
   loads: (LoadFacts & { binCode: string; batchCode: string; finalisedAt: Date | null })[];
-  records: (DayEndFacts & { batchCode: string; dustKg: string | null; voidsKg: string | null; savedAt: Date; savedBy: string | null; stacks: { weightKg: string; count: string | null }[] })[];
+  records: (DayEndFacts & { batchCode: string; dustKg: string | null; voidsKg: string | null; bagsKg: string | null; savedAt: Date; savedBy: string | null; stacks: { weightKg: string; count: string | null }[] })[];
   takeOuts: (TakeOutFacts & { id: number; batchCode: string; createdAt: Date; createdBy: string | null })[];
 }
 
@@ -72,7 +72,7 @@ export async function runFacts(db: Db, batchCodes: string[]): Promise<RunFacts> 
       finalWeight: l.finalisedAt ? { emptyPallets: l.emptyPallets, dustKg: l.dustKg ?? undefined, voidsKg: l.voidsKg ?? undefined } : null,
     })),
     records: records.map((r) => ({
-      batchCode: r.batchCode, date: r.date, factoryBin: r.factoryBin, dustKg: r.dustKg, voidsKg: r.voidsKg, savedAt: r.savedAt,
+      batchCode: r.batchCode, date: r.date, factoryBin: r.factoryBin, dustKg: r.dustKg, voidsKg: r.voidsKg, bagsKg: r.bagsKg, savedAt: r.savedAt,
       savedBy: r.savedBy.displayName, emptyPallets: r.emptyPallets.map((s) => ({ weightKg: s.weightKg })), stacks: r.emptyPallets,
     })),
     takeOuts: takeOuts.map((t) => ({ id: t.id, batchCode: t.batchCode, date: t.date, factoryBin: t.factoryBin, kg: t.kg, basis: t.basis, createdAt: t.createdAt, createdBy: t.createdBy.displayName })),
@@ -105,7 +105,7 @@ function recordView(r: RunFacts["records"][number]): DayEndRecord {
   return {
     batchCode: r.batchCode, date: r.date, factoryBin: r.factoryBin,
     emptyPallets: r.stacks.map((s) => ({ weightKg: s.weightKg, count: s.count ?? "" })),
-    dustKg: r.dustKg ?? "", voidsKg: r.voidsKg ?? "", savedBy: r.savedBy, savedAt: r.savedAt.toISOString(),
+    dustKg: r.dustKg ?? "", voidsKg: r.voidsKg ?? "", bagsKg: r.bagsKg ?? "", savedBy: r.savedBy, savedAt: r.savedAt.toISOString(),
   };
 }
 
@@ -118,12 +118,20 @@ async function runCode(db: Db, site: string, ref: string): Promise<string> {
   return run.code;
 }
 
+const dayEndsView = (facts: RunFacts) =>
+  dayEndGroups(facts.loads, facts.records.map((r) => ({ ...recordView(r), emptyPallets: r.stacks.map((s) => ({ weightKg: s.weightKg, count: s.count ?? "" })) })));
+
+/** The run's day-ends alone, for the warehouse team too (contract DayEndSummary). */
+export async function getDayEndSummary(site: string, ref: string): Promise<DayEndSummary> {
+  return { dayEnds: dayEndsView(await runFacts(prisma, [await runCode(prisma, site, ref)])) };
+}
+
 /** The run's production bins: each day-end, each bin's stock, each take-out. */
 export async function getProductionBins(site: string, ref: string): Promise<ProductionBinsView> {
   const code = await runCode(prisma, site, ref);
   const facts = await runFacts(prisma, [code]);
   return {
-    dayEnds: dayEndGroups(facts.loads, facts.records.map((r) => ({ ...recordView(r), emptyPallets: r.stacks.map((s) => ({ weightKg: s.weightKg, count: s.count ?? "" })) }))),
+    dayEnds: dayEndsView(facts),
     bins: productionBinStock(facts.loads, facts.records, facts.takeOuts),
     takeOuts: [...facts.takeOuts].reverse().map(takeOutView),
   };
@@ -175,7 +183,7 @@ export async function assertStocksAfter(db: Prisma.TransactionClient, site: stri
       for (const [bin, n] of grew) {
         const held = (stock.get(bin)?.kg ?? 0) + (tookBefore.get(bin) ?? 0);
         const problem = productionLoadStockProblem(bin, held, Math.round(n.kg * 100) / 100);
-        if (problem) throw new ValidationError(`${what}: ${problem}`);
+        if (problem) throw new ValidationError(problem);
       }
     }
   }
@@ -190,7 +198,7 @@ export async function assertStocksAfter(db: Prisma.TransactionClient, site: stri
 }
 
 /**
- * The day's empty pallets, dust and voids for one production bin, saved once: nobody changes them after (user, 4 Dec 2026:
+ * The day's empty pallets, jute bags, dust and voids for one production bin, saved once: nobody changes them after (user, 4 Dec 2026:
  * "nobody can change once entered"). Only a day and bin
  * that pallets went into (from loads weighed since 1 Dec 2026) has one: a day-end of nothing would share out nothing.
  */
@@ -207,17 +215,17 @@ export async function saveDayEnd(site: string, actor: Actor, ref: string, input:
     const group = dayEndGroups(facts.loads, facts.records).find((g) => dayEndKey(g.date, g.factoryBin) === dayEndKey(date, factoryBin));
     if (!group) throw new ValidationError(`No pallet went into production bin ${factoryBin} on ${date} in this run: weigh the pallets first.`);
     if (group.record) throw new ValidationError(`The day-end weights of production bin ${factoryBin} on ${date} are already saved. They can't be changed.`);
-    const problem = finalWeightError(input, group.pallets);
+    const problem = finalWeightError(input, group.pallets, { dayEnd: true });
     if (problem) throw new ValidationError(problem);
 
     const key = { batchCode, date, factoryBin };
     const stacks = (input.emptyPallets ?? []).filter((s) => blank(s.weightKg) !== null);
-    const data = { dustKg: blank(input.dustKg), voidsKg: blank(input.voidsKg), savedById: actor.id, savedAt: new Date() };
+    const data = { dustKg: blank(input.dustKg), voidsKg: blank(input.voidsKg), bagsKg: blank(input.bagsKg), savedById: actor.id, savedAt: new Date() };
     await tx.dayEndWeight.create({ data: { ...key, ...data } });
     await tx.dayEndPalletStack.createMany({ data: stacks.map((s) => ({ ...key, weightKg: s.weightKg!.trim(), count: blank(s.count) })) });
     // Gross already sent and cooked turns into its net here, so the silos may now hold less than was cooked: the day's real
     // weights are saved all the same, and the silo stock shows the figure to check (never block a value).
-    await assertStocksAfter(tx, site, before, `The day-end weights of ${factoryBin} on ${date}`, { silosMayDrop: true });
+    await assertStocksAfter(tx, site, before, `The day-end weights of ${factoryBin} on ${formatDate(date)}`, { silosMayDrop: true });
     return batchCode;
   });
   return getProductionBins(site, code);

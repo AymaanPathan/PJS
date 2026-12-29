@@ -30,6 +30,21 @@ describe("a day's empty pallets, shared between the day's loads", () => {
     expect(w.get("RR-1")!.netKg + w.get("RR-2")!.netKg).toBeCloseTo(6591.5, 2);
   });
 
+  // 29 Dec 2026, user: a jute bag weight field on the day-end weights.
+  it("takes the bags' weight typed at day end over the pallets' own, shared between the loads so they still add up to it", () => {
+    const day = { ...DAY, bagsKg: "60" };
+    expect(dayEndGroups([A, B], [day])[0]!.totals).toMatchObject({ bagsKg: 60, netKg: 6590 });
+    const w = loadWeighings([A, B], [day]);
+    expect([w.get("RR-1")!.bagsKg, w.get("RR-2")!.bagsKg]).toEqual([40, 20]);
+    expect(w.get("RR-1")!.netKg + w.get("RR-2")!.netKg).toBeCloseTo(6590, 2);
+    expect(productionBinStock([A, B], [day], [])[0]).toMatchObject({ inKg: 6590, balanceKg: 6575 });
+    // Blank, or not recorded: the pallets' own, as before.
+    for (const bagsKg of ["", null]) expect(dayEndGroups([A, B], [{ ...DAY, bagsKg }])[0]!.totals.bagsKg).toBe(58.5);
+    // Only this bin's pallets move: the load's other bin keeps its own bags.
+    const split: LoadFacts = { id: "RR-3", date: "2026-12-01", pallets: [pallet(), pallet("ANA-03B")], finalWeight: null };
+    expect(loadWeighings([split], [{ ...DAY, bagsKg: "25" }]).get("RR-3")!.bagsKg).toBe(44.5);
+  });
+
   it("moves nothing until the day-end weights are saved: the load waits for them, naming the day and bin", () => {
     const w = loadWeighings([A, B], []);
     expect(w.get("RR-1")).toMatchObject({ closed: false, palletKg: 0, waitingFor: [{ date: "2026-12-01", factoryBin: "ANA-10" }] });

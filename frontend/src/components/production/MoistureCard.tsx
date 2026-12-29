@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { ReviewBar } from "./ReviewBar";
-import { MoistureCheckForm, FiguresRow, SHEET_FIELDS } from "./MoistureCheckForm";
+import { CutTestTotal, MoistureCheckForm, FiguresRow, SHEET_FIELDS } from "./MoistureCheckForm";
 import { Button } from "../ui/Button";
 import { Pill } from "../ui/Pill";
 import { api, ApiError } from "../../repository/api";
@@ -153,6 +153,7 @@ function CheckDetails({ check }: { check: MoistureCheck }) {
           </div>
         ))}
       </dl>
+      <CutTestTotal values={values} />
       <FiguresRow values={values} />
     </div>
   );

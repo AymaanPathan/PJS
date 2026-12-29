@@ -10,6 +10,7 @@ import { PRODUCTION_STAGES, BatchStatusPill, formatTonnes, useSiteHrefs, type Pr
 import { binQualityColumns, lotQualityColumns } from "../../components/production/binQualityColumns";
 import { ProductionBinsSection } from "../../components/production/ProductionBinsSection";
 import { IntakeStage } from "../../components/production/IntakeStage";
+import { DayEndSummarySection } from "../../components/production/DayEndSummarySection";
 import { CalibrationSection } from "../../components/production/CalibrationSection";
 import { CookingSection } from "../../components/production/CookingSection";
 import { ShellingSection } from "../../components/production/ShellingSection";
@@ -205,6 +206,9 @@ export function ProductionRunPage() {
                 <div className="pt-4">
                   <ProductionBinsSection batchCode={run.code} loads={loads} canEdit={perm.weigh} onChanged={onChanged} />
                 </div>
+              )}
+              {perm.dayEndSummary && loads.length > 0 && (
+                <div className="pt-4"><DayEndSummarySection batchCode={run.code} loads={loads} /></div>
               )}
               {/* The silos are the factory's: the production team's to see. */}
               {perm.seeFactory && (

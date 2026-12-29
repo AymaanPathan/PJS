@@ -10,7 +10,7 @@
  * pallets, dust and voids on each BTM's rows (saveFinalWeightIn). Such a load goes straight into the silos, as before.
  */
 import type { Prisma } from "@prisma/client";
-import { finalWeightError, palletBagsKg, palletError } from "@anagroci/contract/domain/rcnWeighing";
+import { finalWeightError, palletError } from "@anagroci/contract/domain/rcnWeighing";
 import type { RcnFinalWeightInput, RcnPalletInput, RcnReceipt } from "@anagroci/contract/types/rcnReceipt";
 import { prisma } from "../../db.js";
 import { ValidationError } from "../../domain/validation.js";
@@ -23,16 +23,14 @@ import { listFactoryBins } from "./factoryBins.js";
 type WeighOpts = { fromUpload?: boolean };
 
 /**
- * A pallet as it is stored, once its values can be right. The bags' weight is typed on screen (1 Dec 2026). An uploaded tally
- * row may leave it blank, as the client's own sheets do (it is their =J*0.65): it is stored blank and counts that formula
- * (contract palletBagsKg), never written in as if someone had typed it.
+ * A pallet as it is stored, once its values can be right. Its bags' weight isn't asked on screen: the
+ * day's total is typed at day end (29 Dec 2026). An uploaded tally row may have one; blank is stored blank, never written in
+ * as if someone had typed it.
  */
-function palletData(input: RcnPalletInput, opts: WeighOpts = {}) {
-  const blankBags = (input.bagsKg ?? "").trim() === "";
-  const checked = opts.fromUpload && blankBags ? { ...input, bagsKg: String(palletBagsKg({ bags: input.bags ?? "" })) } : input;
-  const problem = palletError(checked);
+function palletData(input: RcnPalletInput) {
+  const problem = palletError(input);
   if (problem) throw new ValidationError(problem);
-  return { grossKg: input.grossKg!.trim(), bags: input.bags!.trim(), bagsKg: blankBags ? null : input.bagsKg!.trim(), factoryBin: input.factoryBin!.trim().toUpperCase() };
+  return { grossKg: input.grossKg!.trim(), bags: input.bags!.trim(), bagsKg: (input.bagsKg ?? "").trim() || null, factoryBin: input.factoryBin!.trim().toUpperCase() };
 }
 
 async function palletAt(tx: Prisma.TransactionClient, site: string, palletId: number) {
@@ -71,7 +69,7 @@ export async function addPalletIn(tx: Prisma.TransactionClient, site: string, ac
  * the same checks per pallet, one write, one silo check — a load is 60–110 pallets in the client's file.
  */
 export async function addPalletsIn(tx: Prisma.TransactionClient, site: string, actor: Actor, receiptId: string, inputs: RcnPalletInput[], opts: WeighOpts = {}) {
-  const data = inputs.map((input) => palletData(input, opts));
+  const data = inputs.map((input) => palletData(input));
   const receipt = await receiptAt(tx, site, receiptId);
   const before = await stockSnapshot(tx, receipt.batchCode);
   await tx.rcnPallet.createMany({ data: data.map((d) => ({ ...d, rcnReceiptId: receipt.id, weighedById: actor.id })) });

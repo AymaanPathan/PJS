@@ -253,11 +253,6 @@ type Tally = { rows: TallyRow[]; btm: string; bin: string };
 
 const filled = (cells: Cells, key: string) => (cells.get(key) ?? "").trim() !== "";
 const palletOf = (cells: Cells) => ({ grossKg: cells.get("grossKg") ?? undefined, bags: cells.get("bags") ?? undefined, bagsKg: cells.get("bagsKg") ?? undefined, factoryBin: cells.get("factoryBin") ?? undefined });
-/** The screen's pallet check, with a blank bags' weight read as the sheet's own =J*0.65 (rcnWeighing palletData). */
-const uploadPalletError = (cells: Cells) => {
-  const p = palletOf(cells);
-  return palletError((p.bagsKg ?? "").trim() ? p : { ...p, bagsKg: String(palletBagsKg({ bags: p.bags ?? "" })) });
-};
 const isPalletRow = (cells: Cells) => ["grossKg", "bags"].some((k) => filled(cells, k));
 const kgWord = (n: number) => n.toLocaleString("en-US", { maximumFractionDigits: 2 });
 
@@ -322,7 +317,7 @@ async function tallyOne(ctx: ProductionCtx, tab: Tab, t: Tally, result: TabResul
     // Each pallet through the screen's own check first, so a problem names its row; then the load's pallets in one write.
     let ok = true;
     for (const r of adds) {
-      const problem = uploadPalletError(r.cells);
+      const problem = palletError(palletOf(r.cells));
       if (problem) { ok = false; result.errors.push({ row: r.rowNumber, message: problem }); }
     }
     if (!ok) return;

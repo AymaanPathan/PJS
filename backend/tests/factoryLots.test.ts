@@ -121,7 +121,7 @@ beforeAll(async () => {
   const load = (await call("wi", "POST", "/rcn-receipts", { batchCode: BATCH, date: "2026-07-19", btmNo: "113", binCode: "FLT-03B" })).json().id;
   // Production weighs (30 Nov 2026); the load's quality doesn't hold the silos back.
   await call("pi", "POST", `/rcn-receipts/${load}/pallets`, { grossKg: "202000", bags: "30", bagsKg: "19.5", factoryBin: "ANA-01" });
-  expect((await call("pi", "PUT", `/batches/${BATCH}/day-ends`, { date: "2026-07-19", factoryBin: "ANA-01", emptyPallets: [{ weightKg: "2000" }], dustKg: "1250", voidsKg: "8" })).statusCode).toBe(200);
+  expect((await call("pi", "PUT", `/batches/${BATCH}/day-ends`, { date: "2026-07-19", factoryBin: "ANA-01", emptyPallets: [{ weightKg: "2000" }], bagsKg: "19.5", dustKg: "1250", voidsKg: "8" })).statusCode).toBe(200);
   expect((await call("pi", "POST", `/batches/${BATCH}/take-outs`, { date: "2026-07-19", factoryBin: "ANA-01", kg: String(IN_SILOS) })).statusCode).toBe(201);
   expect(await silos()).toBe(IN_SILOS);
 });

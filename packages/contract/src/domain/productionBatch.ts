@@ -295,12 +295,14 @@ export function binTransferMovements(transfers: readonly TransferRequest[], site
 /**
  * A load production may not take: more than its Bin holds (25 Nov 2026, the team: "it can't be allowed"), not even by a
  * kilo. The Bin's stock is the one every page shows (warehouseBinStock); until it is corrected, the load's day-end weights (or
- * its own final weight), which take it out of the Bin (1 Dec 2026), aren't saved.
+ * its own final weight), which take it out of the Bin (1 Dec 2026), aren't saved. `takenKg` is all the run takes out of the
+ * Bin, `binKg` what the Bin has for it.
  */
-export function productionLoadStockProblem(binCode: string, binKg: number, loadKg: number): string | null {
-  if (loadKg <= binKg) return null;
+export function productionLoadStockProblem(binCode: string, binKg: number, takenKg: number): string | null {
+  if (takenKg <= binKg) return null;
   const kg = (x: number) => `${x.toLocaleString("en-US", { maximumFractionDigits: 2 })} kg`;
-  return `Bin ${binCode} holds ${kg(Math.max(binKg, 0))}${binKg < 0 ? ` (its stock is already ${kg(binKg)})` : ""}, less than this load's ${kg(loadKg)}. It can't be taken out of the Bin until the Bin's stock is corrected: check its Lots' GRN weights and what was taken out of it.`;
+  // The user's own pick of wording (29 Dec 2026): short, the two weights, and who puts it right.
+  return `Not enough RCN in warehouse bin ${binCode}: ${kg(takenKg)} needed, ${kg(binKg)} available. Ask the Warehouse Incharge to check this bin's stock.`;
 }
 
 /** A load production weighed out of a warehouse bin: once its final weight is saved, its net weight (pallets and bags off) has left the bin. */

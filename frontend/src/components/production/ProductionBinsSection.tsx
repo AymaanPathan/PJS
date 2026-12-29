@@ -79,7 +79,7 @@ export function ProductionBinsSection({ batchCode, loads, canEdit, onChanged }: 
         <div>
           <CardTitle>Production bins</CardTitle>
           <p className="text-[12px] text-warmstone-500 mt-0.5">
-            One line per day and bin. Pallets come in as gross and can go on to the silos straight away; at day end, enter the empty pallets, dust and voids to get the net.
+            One line per day and bin. Pallets come in as gross and can go on to the silos straight away; at day end, enter the empty pallets, jute bags, dust and voids to get the net.
           </p>
         </div>
         {canEdit && (inBinsKg > 0 || pendingGrossKg > 0) && (

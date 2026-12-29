@@ -15,7 +15,7 @@ describe("Intake & Calibration is one stage", () => {
   });
 
   it("has no separate calibration or acceptance step on a load: the final weight is the last one", () => {
-    expect(RCN_STAGES.map((s) => s.id)).toEqual(["receipt", "moisture", "pallets", "final_weight"]);
+    expect(RCN_STAGES.map((s) => s.id)).toEqual(["receipt", "pallets", "final_weight", "moisture"]);
     const stages = rcnReceiptStages({ quality: "ok", pallets: [1], closed: true });
     expect(Object.values(stages).every((s) => s === "done")).toBe(true);
   });

@@ -117,7 +117,10 @@ export const CUT_TEST_GRAMS = [
 
 export type CutTestGram = (typeof CUT_TEST_GRAMS)[number][0];
 
-/** The doc: "cuts 1 kg of nuts open"; the client's sheet has 1000 on every row. */
+/**
+ * What the form starts with (the doc: "cuts 1 kg of nuts open"; the client's sheet has 1000 on every row). Only a start: the
+ * QFS Officer types the sample they cut (user, 29 Dec 2026), and every rule and figure below follows that weight.
+ */
 export const DEFAULT_SAMPLE_G = "1000";
 
 type GramValues = Partial<Record<CutTestGram | "sampleG", string>>;
@@ -137,13 +140,52 @@ const num = (v: string | undefined): number | null => {
 export const PRODUCTION_KOR_FACTOR = (80 * 2.2046) / 1000;
 
 /**
+ * What turns grams into the sheet's lbs figures for this sample. The sheet's factor is per 1,000 g and all its samples are, so
+ * a 500 g sample's grams count double. No sample given counts as 1,000 g; null for one that isn't a weight.
+ */
+function lbsPerGram(v: GramValues): number | null {
+  const sample = num(v.sampleG) ?? Number(DEFAULT_SAMPLE_G);
+  return sample > 0 ? PRODUCTION_KOR_FACTOR * (Number(DEFAULT_SAMPLE_G) / sample) : null;
+}
+
+/**
  * KOR from the cut test. Null until good kernel, spotted and immature are all there: the cut test is
  * optional, and KOR is never typed. Real check: BTM 1001 (GK 230, spot 12, immature 13) → 42.76924.
  */
 export function moistureKor(v: GramValues): number | null {
   const [gk, spot, imm] = [num(v.gkG), num(v.spotG), num(v.immatureG)];
   if (gk === null || spot === null || imm === null || [gk, spot, imm].some(Number.isNaN)) return null;
-  return (gk + 0.5 * (spot + imm)) * PRODUCTION_KOR_FACTOR;
+  const factor = lbsPerGram(v);
+  return factor === null ? null : (gk + 0.5 * (spot + imm)) * factor;
+}
+
+/**
+ * The cut test's parts against the sample they were cut from (user, 29 Dec 2026): the eight parts are the whole sample, so
+ * they add up to it — exactly 1,000 g on all 113 rows of the client's "2. Input RCN Quality report". Null until a part is
+ * typed, or while the sample or a part isn't a number. A mismatch only warns: a small loss in cutting is real.
+ */
+export interface CutTestSum {
+  totalG: number;
+  sampleG: number;
+  /** Every part is typed: what is missing isn't just still to enter. */
+  complete: boolean;
+  /** Why it needs a look, or null when the parts add up to the sample. */
+  warning: string | null;
+}
+
+export function cutTestSum(v: GramValues): CutTestSum | null {
+  const parts = CUT_TEST_GRAMS.map(([k]) => num(v[k]));
+  const typed = parts.filter((x): x is number => x !== null);
+  const sampleG = num(v.sampleG);
+  if (!typed.length || sampleG === null || !(sampleG > 0) || typed.some(Number.isNaN)) return null;
+  const round = (n: number) => Math.round(n * 100) / 100;
+  const totalG = round(typed.reduce((a, b) => a + b, 0));
+  const gap = round(totalG - sampleG);
+  const g = (n: number) => `${n.toLocaleString("en-US", { maximumFractionDigits: 2 })} g`;
+  return {
+    totalG, sampleG, complete: typed.length === parts.length,
+    warning: gap === 0 ? null : `The parts add up to ${g(totalG)}, ${g(Math.abs(gap))} ${gap > 0 ? "more" : "less"} than the ${g(sampleG)} sample. Please check.`,
+  };
 }
 
 /**
@@ -172,11 +214,13 @@ export function qualityFigures(v: GramValues): QualityFigures {
   const kernels = sum(n("gkG"), n("spotG"), n("immatureG"));
   const total = sum(kernels, n("oilG"), n("rejectionG"));
   const fw = n("fruitWasteG");
+  const factor = lbsPerGram(v);
+  const lbs = (x: number | null) => (x === null || factor === null ? null : x * factor);
   const share = (x: number | null) => (x === null || !sample ? null : (x / sample) * 100);
   return {
     kor: moistureKor(v),
-    shot: kernels === null ? null : kernels * PRODUCTION_KOR_FACTOR,
-    fot: total === null ? null : total * PRODUCTION_KOR_FACTOR,
+    shot: lbs(kernels),
+    fot: lbs(total),
     fruitWastePct: share(fw),
     gkYieldPct: share(kernels),
     totalYieldPct: share(total),
@@ -265,7 +309,8 @@ export function qualityAt<C, A>(
 
 /**
  * The quality check's numbers. Hard limits are only what can't be: over 100 % moisture, part of a nut, a part heavier than
- * the 1,000 g sample. The usual range of each is its own sheet's (data/fieldRanges.ts): at intake the "2. Input RCN Quality
+ * its sample. The gram rules here are for a 1,000 g sample, as the sheets' are; gramRuleFor turns them into the typed sample's.
+ * The usual range of each is its own sheet's (data/fieldRanges.ts): at intake the "2. Input RCN Quality
  * report" (113 loads), at issue the transfer-to-production report (124 loads, which has no fruit waste: the intake range
  * stands). Outside it only warns (Nov 2026: "all values can be saved, just warn the user").
  */
@@ -286,6 +331,14 @@ export const MOISTURE_NUMBER_RULES: Record<RcnCheckPoint, Record<NumberField, Nu
   },
 };
 
+/** A gram rule for the sample typed: no part heavier than it, and the usual range at the same share of it. */
+function gramRuleFor(rule: NumberRule, sampleG: number): NumberRule {
+  const share = sampleG / Number(DEFAULT_SAMPLE_G);
+  const at = (n: number) => Math.round(n * share * 100) / 100;
+  return { ...rule, max: sampleG, ...(rule.usual ? { usual: { ...rule.usual, min: at(rule.usual.min), max: at(rule.usual.max) } } : {}) };
+}
+const isGram = (k: string): k is CutTestGram => CUT_TEST_GRAMS.some(([g]) => g === k);
+
 const MOISTURE_NAMES: Record<MoistureField, string> = {
   moisture: "Moisture", nutCount: "Nut count", sampleG: "Sample weight", decision: "Result",
   ...(Object.fromEntries(CUT_TEST_GRAMS.map(([k, label]) => [k, label])) as Record<CutTestGram, string>),
@@ -297,6 +350,8 @@ const MOISTURE_NAMES: Record<MoistureField, string> = {
  */
 export function moistureCheckProblems(v: MoistureFormValues, point: RcnCheckPoint = "intake"): Partial<Record<MoistureField, FieldProblem>> {
   const out: Partial<Record<MoistureField, FieldProblem>> = {};
+  const typedSample = num(v.sampleG);
+  const sampleOf = typedSample !== null && typedSample > 0 ? typedSample : Number(DEFAULT_SAMPLE_G);
   for (const [key, rule] of Object.entries(MOISTURE_NUMBER_RULES[point]) as [NumberField, NumberRule][]) {
     const raw = (v[key] ?? "").trim();
     if (!raw) {
@@ -304,7 +359,7 @@ export function moistureCheckProblems(v: MoistureFormValues, point: RcnCheckPoin
       continue;
     }
     if (raw.startsWith("-")) { out[key] = hard(`${MOISTURE_NAMES[key]} can't be negative.`); continue; }
-    const p = numberProblem(rule, raw, MOISTURE_NAMES[key]);
+    const p = numberProblem(isGram(key) ? gramRuleFor(rule, sampleOf) : rule, raw, MOISTURE_NAMES[key]);
     if (p) out[key] = p;
   }
   const anyGrams = CUT_TEST_GRAMS.some(([k]) => (v[k] ?? "").trim() !== "");
@@ -313,9 +368,7 @@ export function moistureCheckProblems(v: MoistureFormValues, point: RcnCheckPoin
     if (anyGrams) out.sampleG = hard("Enter the sample weight the grams were cut from.");
   } else {
     const p = numberProblem({ positive: true, unit: "g" }, sample, "Sample weight");
-    // Every row of the client's quality report is a 1,000 g sample ("cuts 1 kg of nuts open").
-    out.sampleG = p ?? (Number(sample) !== Number(DEFAULT_SAMPLE_G) ? soft("The quality report's samples are 1,000 g. Please check.") : undefined);
-    if (!out.sampleG) delete out.sampleG;
+    if (p) out.sampleG = p;
   }
   if (v.decision !== "ok" && v.decision !== "hold") out.decision = hard("Choose OK or Fail.");
   return out;
@@ -346,11 +399,12 @@ export type RcnStageId = "receipt" | "moisture" | "pallets" | "final_weight";
 /** done · waiting (on another team: asked, or for approval) · todo. Every part can be worked on at any time. */
 export type RcnStageState = "done" | "waiting" | "todo";
 
+/** In the order the floor works them (user, 29 Dec 2026): the load, its weighing, then its quality. None waits for another. */
 export const RCN_STAGES: { id: RcnStageId; label: string; hint: string }[] = [
   { id: "receipt", label: "RCN receipt", hint: "The load and the BTM slip that came with it." },
-  { id: "moisture", label: "Quality check", hint: "Asked by the warehouse, taken by the QFS Officer, approved by the Warehouse Incharge." },
   { id: "pallets", label: "Pallet weighing", hint: "Each pallet on the scale: gross weight, bags and its production bin." },
   { id: "final_weight", label: "Day-end weights", hint: "The day's empty pallets, dust and voids for each production bin. Saved, the net leaves the source bin and is in the production bin." },
+  { id: "moisture", label: "Quality check", hint: "Asked by the warehouse, taken by the QFS Officer, approved by the Warehouse Incharge." },
 ];
 
 /**

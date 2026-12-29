@@ -3,7 +3,7 @@ import { formatRcnReceiptId, parseSiteId } from "../src/domain/ids";
 import { batchStatus } from "../src/domain/productionBatch";
 import {
   askQualityProblem, btmNoProblem, qualityAt, cropYearError, cropYearProblem, moistureCheckError, moistureCheckProblems, moistureCheckRefusal, moistureKor,
-  qualityFigures, rcnDateProblem, rcnFutureLimit, rcnQualityStatus, rcnReceiptStages, sameBtmAndBin,
+  cutTestSum, qualityFigures, rcnDateProblem, rcnFutureLimit, rcnQualityStatus, rcnReceiptStages, sameBtmAndBin,
 } from "../src/domain/rcnReceipt";
 
 describe("RCN Receipt IDs", () => {
@@ -99,13 +99,40 @@ describe("moisture check form", () => {
 
   // Nov 2026, the team: "all values can be saved, just warn the user". 21 % used to be refused; it is possible, so it warns.
   it("warns, and still saves, a possible value outside the quality report's usual range", () => {
-    const unusual = { ...btm1001, moisture: "21", nutCount: "250", shellG: "600", sampleG: "500" };
+    const unusual = { ...btm1001, moisture: "21", nutCount: "250", shellG: "600" };
     expect(moistureCheckError(unusual)).toBeNull();
     const p = moistureCheckProblems(unusual);
     expect(p.moisture).toMatchObject({ soft: true, message: expect.stringMatching(/above the usual range \(6\.5–10\.5 %\)/) });
     expect(p.nutCount?.soft).toBe(true);
     expect(p.shellG?.soft).toBe(true);
-    expect(p.sampleG).toMatchObject({ soft: true, message: expect.stringMatching(/1,000 g/) });
+  });
+
+  // 29 Dec 2026, user: "make the sample weight configurable, not fixed at 1,000 g".
+  it("follows the sample typed: the same nuts as a 500 g sample give the same figures and no warning", () => {
+    const half = { ...btm1001, sampleG: "500", gkG: "115", spotG: "6", immatureG: "6.5", oilG: "2.5", rejectionG: "16", voidsG: "12.5", shellG: "332", fruitWasteG: "9.5" };
+    expect(moistureCheckProblems(half)).toEqual({});
+    expect(cutTestSum(half)).toEqual({ totalG: 500, sampleG: 500, complete: true, warning: null });
+    expect(moistureKor(half)).toBeCloseTo(42.76924, 8);
+    const [f, full] = [qualityFigures(half), qualityFigures(btm1001)];
+    for (const k of ["kor", "shot", "fot", "fruitWastePct", "gkYieldPct", "totalYieldPct"] as const) expect(f[k], k).toBeCloseTo(full[k]!, 8);
+    // No part is heavier than its sample; a bigger sample's part may pass 1,000 g.
+    expect(moistureCheckError({ ...half, shellG: "501" })).toMatch(/Shell is above 500 g/);
+    expect(moistureCheckError({ ...btm1001, sampleG: "2000", shellG: "1328" })).toBeNull();
+    expect(moistureKor({ ...btm1001, sampleG: "0" })).toBeNull();
+  });
+
+  it("points out parts that don't add up to the sample, without refusing them", () => {
+    expect(cutTestSum(btm1001)).toMatchObject({ totalG: 1000, warning: null });
+    const off = { ...btm1001, shellG: "650" };
+    expect(cutTestSum(off)!.warning).toBe("The parts add up to 986 g, 14 g less than the 1,000 g sample. Please check.");
+    expect(cutTestSum({ ...btm1001, sampleG: "500" })!.warning).toMatch(/1,000 g, 500 g more than the 500 g sample/);
+    expect(moistureCheckError(off)).toBeNull();
+    // Still being typed: said, but not complete. Nothing typed, or a value that isn't a number: nothing to add up.
+    expect(cutTestSum({ sampleG: "1000", gkG: "230" })).toMatchObject({ complete: false, totalG: 230 });
+    expect(cutTestSum({ sampleG: "1000" })).toBeNull();
+    expect(cutTestSum({ ...btm1001, gkG: "x" })).toBeNull();
+    // Parts with a decimal add up without float noise.
+    expect(cutTestSum({ ...btm1001, gkG: "230.1", shellG: "663.9" })!.warning).toBeNull();
   });
 
   it("finds nothing to say about a real row of the quality report", () => {
