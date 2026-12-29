@@ -399,11 +399,12 @@ export type RcnStageId = "receipt" | "moisture" | "pallets" | "final_weight";
 /** done · waiting (on another team: asked, or for approval) · todo. Every part can be worked on at any time. */
 export type RcnStageState = "done" | "waiting" | "todo";
 
+/** In the order the floor works them (user, 29 Dec 2026): the load, its weighing, then its quality. None waits for another. */
 export const RCN_STAGES: { id: RcnStageId; label: string; hint: string }[] = [
   { id: "receipt", label: "RCN receipt", hint: "The load and the BTM slip that came with it." },
-  { id: "moisture", label: "Quality check", hint: "Asked by the warehouse, taken by the QFS Officer, approved by the Warehouse Incharge." },
   { id: "pallets", label: "Pallet weighing", hint: "Each pallet on the scale: gross weight, bags and its production bin." },
   { id: "final_weight", label: "Day-end weights", hint: "The day's empty pallets, dust and voids for each production bin. Saved, the net leaves the source bin and is in the production bin." },
+  { id: "moisture", label: "Quality check", hint: "Asked by the warehouse, taken by the QFS Officer, approved by the Warehouse Incharge." },
 ];
 
 /**

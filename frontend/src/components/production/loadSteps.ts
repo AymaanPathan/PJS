@@ -43,12 +43,16 @@ export interface LoadStep {
   parts: RcnStageId[];
 }
 
+/**
+ * In the order a load goes through them (user, 29 Dec 2026): received, weighed by production, checked by QFS, then issued by
+ * the warehouse, which doesn't know the weight before production's scale does. The order says what comes next; it locks nothing.
+ */
 export const LOAD_STEPS: LoadStep[] = [
   { id: "receipt", label: "RCN receipt", team: "Warehouse", hint: "The load, its BTM slip and the source bin it came from.", sheet: "1. RCN Receipts", parts: ["receipt"] },
+  { id: "weighing", label: "Weighing", team: "Production", hint: "Each pallet on the scale with its production bin. At day end each production bin's empty pallets, jute bags, dust and voids are entered on the run's page; then the net leaves the source bin and is in the production bin.", sheet: "19. RCN Receipts Tally Sheet", parts: ["pallets", "final_weight"] },
+  { id: "moisture", label: "Quality check", team: "Warehouse + QFS", hint: "The Warehouse Incharge asks, the QFS Officer takes nut count, moisture and the cut test of a sample, the Warehouse Incharge approves.", sheet: "2. Input RCN Quality report", parts: ["moisture"] },
   // 4 Dec 2026, user: the warehouse's side of the transfer, built before the client confirms it (remove if they say no).
-  { id: "issue", label: "Issue to production", team: "Warehouse", hint: "What the warehouse gave production: bags and gross weight, the net worked out and compared with production's.", sheet: "Factory Warehouse RCN Transfer to Production Report", parts: [] },
-  { id: "moisture", label: "Quality check", team: "Warehouse + QFS", hint: "The Warehouse Incharge asks, the QFS Officer takes nut count, moisture and the cut test of a 1 kg sample, the Warehouse Incharge approves.", sheet: "2. Input RCN Quality report", parts: ["moisture"] },
-  { id: "weighing", label: "Weighing", team: "Production", hint: "Each pallet on the scale with its production bin. At day end each production bin's empty pallets, dust and voids are entered on the run's page; then the net leaves the source bin and is in the production bin.", sheet: "19. RCN Receipts Tally Sheet", parts: ["pallets", "final_weight"] },
+  { id: "issue", label: "Issue to production", team: "Warehouse", hint: "What the warehouse gave production: the bags and pallets. The weight is production's, from its weighing.", sheet: "Factory Warehouse RCN Transfer to Production Report", parts: [] },
 ];
 
 /** Where one step stands: its mark, the words on its pill, the pill's tone, and whose move it is (null: nobody's). */
@@ -57,6 +61,15 @@ export interface LoadStepStatus {
   label: string;
   tone: string;
   waitsOn: string | null;
+  /** Who entered what the step holds, and when (ISO); null while nothing is entered. */
+  entered: { by: string; at: string } | null;
+}
+
+/** Everyone who entered part of a step, named once, at the latest entry's time. */
+function enteredBy(entries: { by: string | null; at: string }[]): LoadStepStatus["entered"] {
+  const names = [...new Set(entries.map((e) => e.by).filter((n): n is string => Boolean(n)))];
+  if (!names.length) return null;
+  return { by: names.join(", "), at: entries.map((e) => e.at).sort().at(-1)! };
 }
 
 const TONE: Record<RcnStageState, string> = { done: "entry", waiting: "decision", todo: "system" };
@@ -74,11 +87,12 @@ export function loadStepStatuses(r: RcnReceipt): Record<LoadStepId, LoadStepStat
   const state = Object.fromEntries(LOAD_STEPS.map((s) => [s.id, of(s)])) as Record<LoadStepId, RcnStageState>;
   const pallets = r.pallets.length;
   return {
-    receipt: { state: state.receipt, label: "Recorded", tone: TONE.done, waitsOn: null },
+    receipt: { state: state.receipt, label: "Recorded", tone: TONE.done, waitsOn: null, entered: enteredBy([{ by: r.createdBy, at: r.createdAt }]) },
     issue: issueStatus(r, state.issue),
     moisture: {
       state: state.moisture, label: RCN_QUALITY_STATUS_LABELS[r.quality],
       tone: r.quality === "on_hold" ? "gap" : r.quality === "not_asked" ? "system" : TONE[state.moisture], waitsOn: RCN_QUALITY_WAITS_ON[r.quality],
+      entered: enteredBy(r.moistureChecks.filter((c) => c.status !== "rejected").slice(-1).map((c) => ({ by: c.submittedBy, at: c.submittedAt }))),
     },
     weighing: {
       state: state.weighing,
@@ -87,14 +101,15 @@ export function loadStepStatuses(r: RcnReceipt): Record<LoadStepId, LoadStepStat
         : pallets ? `Gross ${formatKg(r.weighing.grossKg)} in the production bin · net pending day-end` : "Not started",
       tone: r.weighing.closed ? TONE.done : pallets ? "term" : TONE.todo,
       waitsOn: r.weighing.closed ? null : RCN_STATUS_WAITS_ON[r.status],
+      entered: enteredBy(r.pallets.map((p) => ({ by: p.weighedBy, at: p.weighedAt }))),
     },
   };
 }
 
-/** The issue step: whether the warehouse has entered it, and its net. */
+/** The issue step: whether the warehouse has entered it, and its net when the uploaded report gave one. */
 function issueStatus(r: RcnReceipt, state: RcnStageState): LoadStepStatus {
-  if (!r.issue) return { state, label: "Not entered", tone: TONE.todo, waitsOn: "Warehouse Incharge, to enter the issue" };
-  return { state, label: r.issue.netKg === null ? "Issued" : `Issued · net ${formatKg(r.issue.netKg)}`, tone: TONE.done, waitsOn: null };
+  if (!r.issue) return { state, label: "Not entered", tone: TONE.todo, waitsOn: "Warehouse Incharge, to enter the issue", entered: null };
+  return { state, label: r.issue.netKg === null ? "Issued" : `Issued · net ${formatKg(r.issue.netKg)}`, tone: TONE.done, waitsOn: null, entered: enteredBy([{ by: r.issue.savedBy, at: r.issue.savedAt }]) };
 }
 
 /** Every step of a load is done. */
