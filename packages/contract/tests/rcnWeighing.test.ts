@@ -67,8 +67,8 @@ describe("pallet form", () => {
     expect(palletError({ ...ok, bags: "30.5" })).toMatch(/whole number/);
     expect(palletError({ ...ok, factoryBin: " " })).toMatch(/production bin/);
     expect(palletError({ ...ok, factoryBin: "ANA 10" })).toMatch(/Letters, numbers/);
-    // Typed on the scale now: a blank is asked for, like the gross weight and the bags.
-    expect(palletError({ ...ok, bagsKg: "" })).toMatch(/Enter the total bags weight/);
+    // Not asked per pallet: the day's total is typed at day end (user, 29 Dec 2026). One given must still be a weight.
+    for (const bagsKg of ["", undefined]) expect(palletProblems({ ...ok, bagsKg })).toEqual({});
     expect(palletError({ ...ok, bagsKg: "-2" })).toMatch(/can't be negative/);
     expect(palletError({ ...ok, bagsKg: "0" })).toMatch(/more than 0/);
   });
@@ -94,6 +94,31 @@ describe("final weight form", () => {
     expect(finalWeightError({ emptyPallets: [{ weightKg: "", count: "" }] }, pallets)).toMatch(/empty pallets' weight/);
     expect(finalWeightError({ emptyPallets }, pallets)).toBeNull();
     expect(finalWeightError({ emptyPallets, dustKg: "925.7", voidsKg: "0.5" }, pallets)).toBeNull();
+  });
+
+  // 29 Dec 2026, user: "production team will add total jute bags weight on the day end".
+  it("needs the total jute bags' weight at day end, and points out one that isn't usual for that many bags", () => {
+    const day = (bagsKg?: string) => finalWeightProblems({ emptyPallets, bagsKg }, [{ grossKg: "2300", bags: "30" }, { grossKg: "2310", bags: "70" }], { dayEnd: true }).bagsKg;
+    expect(day("65")).toBeUndefined();
+    for (const blank of [undefined, " "]) expect(day(blank)).toMatchObject({ soft: false, message: "Enter the total jute bags weight." });
+    // One bag's weight typed for all of them.
+    expect(day("0.65")).toMatchObject({ soft: true, message: "100 empty bags usually weigh 62–73 kg together. Please check." });
+    expect(finalWeightError({ emptyPallets, bagsKg: "0.65" }, pallets, { dayEnd: true })).toBeNull();
+    expect(finalWeightError({ emptyPallets }, pallets, { dayEnd: true })).toMatch(/total jute bags weight/);
+    // An uploaded load's are its pallets' own.
+    expect(finalWeightError({ emptyPallets }, pallets)).toBeNull();
+  });
+
+  // BTM 109 typed its 75 pallets as one 5,305.6 kg; BTM 130 weighed its 45 in ten groups. Both are right.
+  it("judges the empty pallets' total at day end, typed as one figure or in groups", () => {
+    const of = (n: number) => Array.from({ length: n }, () => ({ grossKg: "2300", bags: "30" }));
+    const day = (weights: string[], n: number) => finalWeightProblems({ emptyPallets: weights.map((weightKg) => ({ weightKg })), bagsKg: "1" }, of(n), { dayEnd: true });
+    const groups = ["374.3", "211.2", "219.9", "221.4", "394.9", "445.8", "214.2", "452.1", "300", "325.4"];
+    for (const p of [day(["5305.6"], 75), day(groups, 45), day([...groups, ""], 45)]) {
+      expect(p.palletsKg).toBeUndefined();
+      expect(p.stacks.every((s) => !s.weightKg)).toBe(true);
+    }
+    expect(day(["300"], 1).palletsKg).toMatchObject({ soft: true, message: "1 empty pallet usually weighs 66–80 kg. Please check." });
   });
 
   it("refuses bad numbers", () => {

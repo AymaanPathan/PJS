@@ -87,7 +87,7 @@ beforeAll(async () => {
     expect((await call("pi", "POST", `/api/production/rcn-receipts/${id}/pallets`, { grossKg: "2300", bags: "30", bagsKg: "19.5", factoryBin: "ANA-01" })).statusCode).toBe(201);
   }
   // The day-end weights of ANA-01 on the first load's day, then RCN taken out of it for calibration (1 Dec 2026).
-  expect((await call("pi", "PUT", `/api/production/batches/${BATCH}/day-ends?warehouse=${SITE}`, { date: "2026-07-20", factoryBin: "ANA-01", emptyPallets: [{ weightKg: "80" }], dustKg: "4" })).statusCode).toBe(200);
+  expect((await call("pi", "PUT", `/api/production/batches/${BATCH}/day-ends?warehouse=${SITE}`, { date: "2026-07-20", factoryBin: "ANA-01", emptyPallets: [{ weightKg: "80" }], bagsKg: "19.5", dustKg: "4" })).statusCode).toBe(200);
   expect((await call("pi", "POST", `/api/production/batches/${BATCH}/take-outs?warehouse=${SITE}`, { date: "2026-07-20", factoryBin: "ANA-01", kg: "2000" })).statusCode).toBe(201);
 });
 afterAll(async () => {

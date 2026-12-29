@@ -42,7 +42,7 @@ export interface DayEndFacts extends DayEndKey {
   emptyPallets: { weightKg: string }[];
   dustKg?: string | null;
   voidsKg?: string | null;
-  /** The jute bags' weight typed at day end (29 Dec 2026); blank = what the pallets' own bags weights add up to. */
+  /** The jute bags' weight typed at day end (29 Dec 2026); blank on a day-end saved before: what the pallets' own add up to. */
   bagsKg?: string | null;
 }
 
@@ -140,7 +140,7 @@ export function loadWeighings(loads: LoadFacts[], records: DayEndFacts[]): Map<s
     const pallet = shareOut(g.totals.palletKg, gross);
     g.loadIds.forEach((id, i) => shares.set(id, (shares.get(id) ?? 0) + pallet[i]!));
     if (num(g.record.bagsKg)) {
-      // Shared by the bags' weight each load's pallets had, so the loads still add up to the day's figure.
+      // Shared by each load's bags (by their weight where the pallets have one), so the loads still add up to the day's figure.
       const own = palletsIn.map((ps) => ps.reduce((n, p) => n + palletBagsKg(p), 0));
       const bags = shareOut(g.totals.bagsKg, own);
       g.loadIds.forEach((id, i) => bagsMoved.set(id, (bagsMoved.get(id) ?? 0) + bags[i]! - own[i]!));

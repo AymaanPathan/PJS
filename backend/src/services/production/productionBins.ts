@@ -190,7 +190,7 @@ export async function assertStocksAfter(db: Prisma.TransactionClient, site: stri
 }
 
 /**
- * The day's empty pallets, dust and voids for one production bin, saved once: nobody changes them after (user, 4 Dec 2026:
+ * The day's empty pallets, jute bags, dust and voids for one production bin, saved once: nobody changes them after (user, 4 Dec 2026:
  * "nobody can change once entered"). Only a day and bin
  * that pallets went into (from loads weighed since 1 Dec 2026) has one: a day-end of nothing would share out nothing.
  */
@@ -207,7 +207,7 @@ export async function saveDayEnd(site: string, actor: Actor, ref: string, input:
     const group = dayEndGroups(facts.loads, facts.records).find((g) => dayEndKey(g.date, g.factoryBin) === dayEndKey(date, factoryBin));
     if (!group) throw new ValidationError(`No pallet went into production bin ${factoryBin} on ${date} in this run: weigh the pallets first.`);
     if (group.record) throw new ValidationError(`The day-end weights of production bin ${factoryBin} on ${date} are already saved. They can't be changed.`);
-    const problem = finalWeightError(input, group.pallets);
+    const problem = finalWeightError(input, group.pallets, { dayEnd: true });
     if (problem) throw new ValidationError(problem);
 
     const key = { batchCode, date, factoryBin };
