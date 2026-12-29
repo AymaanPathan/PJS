@@ -49,7 +49,7 @@ function checkView(c: CheckRow): MoistureCheck {
     nutCount: c.nutCount,
     sampleG: c.sampleG ?? "",
     grams,
-    kor: moistureKor(grams),
+    kor: moistureKor({ ...grams, sampleG: c.sampleG ?? undefined }),
     decision: c.decision as MoistureDecision,
     status: c.status as MoistureCheckStatus,
     submittedBy: c.submittedBy.displayName,
