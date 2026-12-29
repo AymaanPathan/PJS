@@ -3,7 +3,7 @@ import { NavLink, useLocation } from "react-router-dom";
 import { NAV, type NavLeaf } from "../config/nav";
 import { seesOnlyQualityChecks } from "../data/roles";
 import { useActiveSite } from "../state/SiteContext";
-import { DEMO_ROOT, IS_DEMO } from "../config/appMode";
+import { DEMO_ROOT, IS_DEMO, YEAR } from "../config/appMode";
 import { useMe } from "../state/AuthContext";
 import { usePendingApprovals } from "../state/PendingApprovals";
 import { Pill } from "./ui/Pill";
@@ -109,7 +109,7 @@ export function AppNav({ open, onClose }: Props) {
               <div className="flex items-center gap-2">
                 <span className="font-bold text-[16px] tracking-tight text-warmstone-900">ANAGROCI</span>
               </div>
-              <div className="text-[12px] font-medium text-warmstone-500">RCN Tracking</div>
+              <div className="text-[12px] font-medium text-warmstone-500">RCN Tracking{YEAR ? ` ${YEAR}` : ""}</div>
             </div>
           </div>
           <button

@@ -6,6 +6,7 @@
  */
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import { currentSite } from "../auth/plugin.js";
+import { yearOf } from "../years/plugin.js";
 import { onChange, publishChange, type ChangeEvent } from "../events/bus.js";
 
 /** Requests that change nothing anyone else reads: signing in or out, a drying form looking for its open request. */
@@ -35,12 +36,13 @@ export function registerChangeEvents(app: FastifyInstance) {
     if (req.method === "GET" || req.method === "HEAD" || req.method === "OPTIONS" || reply.statusCode >= 400) return;
     const path = req.url.split("?")[0]!;
     if (!path.startsWith("/api/") || QUIET.some((p) => p.test(path))) return;
-    publishChange({ warehouse: BOTH_ENDS.test(path) ? null : siteOfCaller(req), trucks: trucksTouched(path) });
+    publishChange({ year: yearOf(req), warehouse: BOTH_ENDS.test(path) ? null : siteOfCaller(req), trucks: trucksTouched(path) });
   });
 }
 
 export async function eventRoutes(app: FastifyInstance) {
   app.get("/api/events", (req, reply) => {
+    const year = yearOf(req);
     const mine = siteOfCaller(req);
     reply.hijack();
     reply.raw.writeHead(200, {
@@ -53,6 +55,7 @@ export async function eventRoutes(app: FastifyInstance) {
     reply.raw.write("retry: 5000\n\n");
     // An Admin (no warehouse of their own) hears every warehouse; anyone else theirs, and the changes an Admin makes.
     const stop = onChange((e) => {
+      if (e.year !== year) return;
       if (mine && e.warehouse && e.warehouse !== mine) return;
       // An Admin's change may be to another warehouse's truck: this page is told to look, not which truck it was.
       const trucks = mine && !e.warehouse && typeof e.trucks === "object" ? "all" : e.trucks;

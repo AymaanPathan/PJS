@@ -28,6 +28,7 @@ import type { IssuedToProductionRow } from "../domain/imports/issuedToProduction
 import type { WarehouseReceivingRow } from "../domain/imports/warehouseReceiving.js";
 import type { WarehouseActivityLedgerRow } from "../domain/imports/warehouseActivityLedger.js";
 import { prisma } from "../db.js";
+import { currentYear } from "../years/context.js";
 import { supplierNameFields } from "./masters.js";
 import { normalizeSupplierName } from "@anagroci/contract/domain/supplierCode";
 import { toColumnPayload, STAGE_MODEL_DELEGATE } from "../stageStore.js";
@@ -69,6 +70,8 @@ function guardWorkbookSize(workbook: ExcelJS.Workbook) {
 // was considered and rejected as more machinery than this admin-triggered flow needs.
 
 interface CacheEntry {
+  /** The year it was previewed in: it can only be saved there. */
+  year: number;
   importerId: ImporterId;
   filename: string;
   /** The warehouse picked for this upload (a site), when one was. */
@@ -83,16 +86,16 @@ interface CacheEntry {
 const TTL_MS = 15 * 60 * 1000;
 const cache = new Map<string, CacheEntry>();
 
-function cachePut(entry: Omit<CacheEntry, "timer">): string {
+function cachePut(entry: Omit<CacheEntry, "timer" | "year">): string {
   const token = crypto.randomUUID();
   const timer = setTimeout(() => cache.delete(token), TTL_MS);
-  cache.set(token, { ...entry, timer });
+  cache.set(token, { ...entry, timer, year: currentYear() });
   return token;
 }
 
 function cacheTake(token: string): CacheEntry {
   const entry = cache.get(token);
-  if (!entry) throw new ImportTokenError("This preview has expired or was already committed — upload the file again.");
+  if (!entry || entry.year !== currentYear()) throw new ImportTokenError("This preview has expired or was already committed — upload the file again.");
   clearTimeout(entry.timer);
   cache.delete(token); // consumed exactly once, whether commit succeeds or fails
   return entry;

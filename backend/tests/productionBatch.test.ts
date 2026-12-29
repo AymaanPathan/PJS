@@ -74,8 +74,8 @@ describe("New batch: bins and their stock come from procurement", () => {
     expect(res.statusCode).toBe(200);
     // The Bin masters here have no warehouse (like the imported ones): the warehouse is where the Lots are, and each Lot names its truck.
     expect(res.json().map(({ lots, ...b }: { lots: { receiptId: string }[] }) => ({ ...b, trucks: lots.length }))).toEqual([
-      { binCode: "PBT-03B", store: SITE, kg: 2_950_400, lotCount: 2, lotsWithoutKg: 0, lotsKept: 0, inBatch: null, inMaster: true, trucks: 2 },
-      { binCode: "PBT-10", store: SITE, kg: 890_200, lotCount: 3, lotsWithoutKg: 0, lotsKept: 0, inBatch: null, inMaster: true, trucks: 3 },
+      { binCode: "PBT-03B", store: SITE, carried: [], kg: 2_950_400, lotCount: 2, lotsWithoutKg: 0, lotsKept: 0, inBatch: null, inMaster: true, trucks: 2 },
+      { binCode: "PBT-10", store: SITE, carried: [], kg: 890_200, lotCount: 3, lotsWithoutKg: 0, lotsKept: 0, inBatch: null, inMaster: true, trucks: 3 },
     ]);
     expect(res.json()[0].lots[0].receiptId).toMatch(/^REC-PBT-/);
   });

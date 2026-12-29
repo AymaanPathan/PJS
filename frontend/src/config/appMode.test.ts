@@ -27,6 +27,22 @@ describe("which mode an address opens", () => {
   });
 });
 
+describe("which year an address opens", () => {
+  it("is the one it starts with; demo mode has none, and a warehouse is never one", async () => {
+    expect((await at("/2027/bouake/receipts")).APP_ROOT).toBe("/2027");
+    expect((await at("/2027")).YEAR).toBe(2027);
+    for (const p of ["/", "/bouake/2027", "/20270/x", "/demo/2027"]) expect((await at(p)).YEAR, p).toBeNull();
+  });
+
+  it("keeps what each year remembered apart, and signing out empties them all", async () => {
+    expect((await at("/2026/")).storageKey("k")).toBe("k");
+    expect((await at("/2027/")).storageKey("k")).toBe("y2027:k");
+    const kept = storage(["k", "y2027:k", "demo:k"]);
+    (await at("/2027/")).clearStorage(kept);
+    expect(Object.keys(kept)).toEqual(["demo:k"]);
+  });
+});
+
 describe("leaving the demo in the same tab", () => {
   it("is noticed by the real app until answered, also after signing in or out of it, and never by the demo itself", async () => {
     const kept = new Map<string, string>();

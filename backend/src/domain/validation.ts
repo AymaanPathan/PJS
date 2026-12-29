@@ -93,6 +93,14 @@ export class UnauthorizedError extends Error {
   }
 }
 
+/** The address names a year no Admin has opened (404). */
+export class YearNotOpenError extends Error {
+  constructor(year: number) {
+    super(`${year} hasn't been opened yet.`);
+    this.name = "YearNotOpenError";
+  }
+}
+
 /** Signed in, but this role/warehouse may not do this (403). Distinct from ValidationError, which
  * is about the data being wrong, not the caller. */
 export class ForbiddenError extends Error {

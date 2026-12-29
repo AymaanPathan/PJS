@@ -11,6 +11,8 @@ import type { UserView } from "@anagroci/contract/types/user";
 import type { WarehouseType } from "@anagroci/contract/data/warehouseTypes";
 import { prisma } from "../db.js";
 import { hashPassword } from "../auth/password.js";
+import { revokeSessionsOf } from "../auth/session.js";
+import { copyAccountToOtherYears } from "../years/accounts.js";
 import { ValidationError } from "../domain/validation.js";
 import { siteSetupGaps } from "@anagroci/contract/domain/siteType";
 
@@ -56,8 +58,11 @@ export async function createUser(input: NewUser): Promise<UserView> {
   if (!isRole(input.role)) throw new ValidationError(`Unknown role "${input.role}".`);
   const warehouse = input.role === "admin" ? null : input.warehouse ?? null;
   await assertAssignableWarehouse(input.role, warehouse);
-  const u = await prisma.user.create({
-    data: { username, passwordHash: hashPassword(input.password), displayName: input.displayName?.trim() || username, role: input.role, warehouse },
+  const data = { username, passwordHash: hashPassword(input.password), displayName: input.displayName?.trim() || username, role: input.role, warehouse };
+  const u = await prisma.$transaction(async (tx) => {
+    const created = await tx.user.create({ data });
+    await copyAccountToOtherYears(tx, created.id);
+    return created;
   });
   return toView(u);
 }
@@ -73,16 +78,20 @@ export async function updateUser(id: string, patch: UserPatch): Promise<UserView
   if (role !== current.role || warehouse !== current.warehouse) await assertAssignableWarehouse(role, warehouse);
   if (patch.password !== undefined && !patch.password) throw new ValidationError("Password can't be empty.");
 
-  const u = await prisma.user.update({
-    where: { id },
-    data: {
-      role, warehouse,
-      displayName: patch.displayName?.trim() || undefined,
-      active: patch.active,
-      passwordHash: patch.password ? hashPassword(patch.password) : undefined,
-    },
+  const u = await prisma.$transaction(async (tx) => {
+    const saved = await tx.user.update({
+      where: { id },
+      data: {
+        role, warehouse,
+        displayName: patch.displayName?.trim() || undefined,
+        active: patch.active,
+        passwordHash: patch.password ? hashPassword(patch.password) : undefined,
+      },
+    });
+    await copyAccountToOtherYears(tx, id);
+    return saved;
   });
   // A deactivated account or a changed password/role must not keep working through an old cookie.
-  if (patch.active === false || patch.password || patch.role) await prisma.session.deleteMany({ where: { userId: id } });
+  if (patch.active === false || patch.password || patch.role) await revokeSessionsOf(id);
   return toView(u);
 }

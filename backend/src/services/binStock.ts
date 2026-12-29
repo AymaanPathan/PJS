@@ -10,7 +10,11 @@ import { rcnIssueFigures, type RcnIssueValues } from "@anagroci/contract/domain/
 import type { IssuedLoad } from "@anagroci/contract/domain/productionBatch";
 import { listTransferLots } from "./transferLots.js";
 import { runFacts, weighingsOf } from "./production/productionBins.js";
-import { prisma } from "../db.js";
+import { carriedInMovements, carriedOutMovements, type YearCarry } from "@anagroci/contract/domain/yearCarry";
+import { FIRST_YEAR } from "@anagroci/contract/domain/portalYear";
+import { prisma, yearDb } from "../db.js";
+import { currentYear } from "../years/context.js";
+import { openYears } from "../years/openYears.js";
 import { listReceipts } from "./receipts.js";
 import { listTransfers } from "./transfers.js";
 import { dryingRoundsByLot } from "./dryingRounds.js";
@@ -35,6 +39,17 @@ export async function binDryingRounds(names: readonly string[]): Promise<BinDryi
 export async function binMovesAt(names: readonly string[]): Promise<BinMove[]> {
   const rows = await prisma.binMove.findMany({ where: { warehouse: { in: [...names] } }, include: { createdBy: { select: { displayName: true } } }, orderBy: { id: "asc" } });
   return rows.map((r) => ({ id: r.id, fromBin: r.fromBin, toBin: r.toBin, kg: Number(r.kg), bags: r.bags, date: r.date.toISOString().slice(0, 10), movedBy: r.createdBy?.displayName ?? null }));
+}
+
+/** RCN brought into these warehouses' Bins in `year` from the year before (services/production/carryForward.ts), oldest first. */
+export async function carriesInto(year: number, names: readonly string[]): Promise<YearCarry[]> {
+  // The first year has none before it.
+  if (year === FIRST_YEAR || !(await openYears()).includes(year)) return [];
+  const rows = await yearDb(year).yearCarry.findMany({ where: { warehouse: { in: [...names] } }, include: { createdBy: { select: { displayName: true } } }, orderBy: { id: "asc" } });
+  return rows.map((r) => ({
+    id: r.id, fromYear: r.fromYear, binCode: r.binCode, kg: Number(r.kg), moisture: r.moisture, kor: r.kor,
+    date: r.date.toISOString().slice(0, 10), carriedBy: r.createdBy?.displayName ?? null,
+  }));
 }
 
 /**
@@ -72,18 +87,24 @@ export async function loadsOutOfBins(batchCodes: string[]): Promise<IssuedLoad[]
  * production's loads out, so a Bin read more there than on production's pages (25 Nov 2026: Yakro BIN-10, BIN-16).
  */
 export async function siteBinStock(names: readonly string[], productionSite?: string): Promise<Map<string, WarehouseBinStock>> {
-  const [receipts, transfers, binRounds, weighed, transferLots, moves] = await Promise.all([
+  const [receipts, transfers, binRounds, weighed, transferLots, moves, carriedIn, carriedOut] = await Promise.all([
     listReceipts([...names]),
     listTransfers([...names]),
     binDryingRounds(names),
     prisma.productionBatch.findMany({ where: { warehouse: productionSite ?? { in: [...names] } }, select: { code: true } }),
     listTransferLots(names),
     binMovesAt(names),
+    carriesInto(currentYear(), names),
+    carriesInto(currentYear() + 1, names),
   ]);
   const lotRounds = await dryingRoundsByLot(prisma, receipts.filter((r) => r.stageData["n-drying"]).map((r) => r.lotNo ?? ""));
   const issued = await loadsOutOfBins(weighed.map((r) => r.code));
-  const movements = [...binDryingMovements(binRounds), ...binTransferMovements(transfers, names), ...binLotMovements(transferLots), ...binMoveMovements(moves)];
-  return warehouseBinStock(receipts, arrivedLots(transfers.filter((t) => names.includes(t.toWarehouse))), lotRounds, issued, movements, lotsSentOnBkts(transfers, names), lotLinesSentOnBkts(transfers, names));
+  const movements = [...binDryingMovements(binRounds), ...binTransferMovements(transfers, names), ...binLotMovements(transferLots), ...binMoveMovements(moves), ...carriedInMovements(carriedIn), ...carriedOutMovements(carriedOut)];
+  const stock = warehouseBinStock(receipts, arrivedLots(transfers.filter((t) => names.includes(t.toWarehouse))), lotRounds, issued, movements, lotsSentOnBkts(transfers, names), lotLinesSentOnBkts(transfers, names));
+  for (const { kg, moisture, kor, fromYear, binCode } of carriedIn) {
+    stock.get(binCode)!.carried.push({ fromYear, kg, ...(moisture !== null ? { moisture } : {}), ...(kor !== null ? { kor } : {}) });
+  }
+  return stock;
 }
 
 /**

@@ -27,11 +27,13 @@ import type { PackedOutInput, PackingData, PackingInput } from "@anagroci/contra
 import type { TraceabilityData } from "@anagroci/contract/domain/traceability";
 import type { MoistureCheckInput, RcnIssueInput, RcnPalletInput, RcnReceipt, RcnReceiptInput } from "@anagroci/contract/types/rcnReceipt";
 import type { BinStockReport, DayEndInput, ProductionBinsView, TakeOutInput } from "@anagroci/contract/types/productionBins";
+import type { PortalYears } from "@anagroci/contract/domain/portalYear";
+import type { CarryForwardView, YearCarryDraft } from "@anagroci/contract/domain/yearCarry";
 import type { DemoPeople } from "@anagroci/contract/types/demo";
 import { APP_ROOT } from "../config/appMode";
 import type { ProductionApproval } from "@anagroci/contract/domain/productionApprovals";
 
-/** /demo/api in demo mode, which nginx and Vite send to the demo server (config/appMode.ts). */
+/** /demo/api in demo mode, which nginx and Vite send to the demo server; /2027/api in that year's portal (config/appMode.ts). */
 export const BASE = `${APP_ROOT}${import.meta.env.VITE_API_BASE ?? "/api"}`;
 
 export class ApiError extends Error {
@@ -209,6 +211,10 @@ export const api = {
     request<UserView>("/auth/login", { method: "POST", body: JSON.stringify({ username, password }) }),
   logout: () => request<{ ok: boolean }>("/auth/logout", { method: "POST" }),
   me: () => request<UserView>("/auth/me"),
+
+  years: () => request<PortalYears>("/years"),
+  /** An Admin only. Builds the year's tables, so it takes some seconds. */
+  openYear: (year: number) => request<PortalYears>("/years", { method: "POST", body: JSON.stringify({ year }) }),
 
   // Demo mode only: the real server has none of these.
   demoPeople: () => request<DemoPeople>("/demo/people"),
@@ -587,6 +593,10 @@ export const api = {
 
   // ── Production Phase 0: batches (client's "Phase 1 — Batch & Intake" doc). ──
   listBatchBins: () => request<AvailableBin[]>(prod("/production/batch-bins")),
+  /** Last year's RCN the factory may still use, and what was brought over. Each write answers with the new state. */
+  carryForward: () => request<CarryForwardView>(prod("/production/carry-forward")),
+  carryStock: (d: YearCarryDraft) => request<CarryForwardView>(prod("/production/carry-forward"), { method: "POST", body: JSON.stringify(d) }),
+  undoCarry: (id: number) => request<CarryForwardView>(prod(`/production/carry-forward/${id}`), { method: "DELETE" }),
   listBatches: () => request<BatchSummary[]>(prod("/production/batches")),
   getBatch: (code: string) => request<BatchDetail>(prod(`/production/batches/${encodeURIComponent(code)}`)),
   /** Start a production run: its bins, and optionally the loads already brought from them, saved together or not at all. */

@@ -115,6 +115,8 @@ export function arrivedLots(transfers: TransferRequest[]): ArrivedLot[] {
     });
 }
 
+export interface CarriedStock { fromYear: number; kg: number; moisture?: number; kor?: number }
+
 export interface WarehouseBinStock {
   binCode: string;
   /** What is in the bin now: its Lots' kg, plus what came in and less what went out (movements), less issuedKg. */
@@ -122,6 +124,8 @@ export interface WarehouseBinStock {
   /** The net kg production took out of the bin (IssuedLoad), already taken off kg. */
   issuedKg: number;
   lots: LotInBin[];
+  /** What was brought into it from the year before (yearCarry.ts): kg of the Bin, already counted in kg, with the quality it had. */
+  carried: CarriedStock[];
   /** RCN moved in or out of the bin as a whole — drying, transfers — already counted in kg. */
   movements: BinMovement[];
   /** Everything ever put into the Bin or taken out of it, most recent first (binHistory below). */
@@ -170,7 +174,7 @@ export interface BinTruckFacts {
  * 18 Nov 2026: "once the bin is created, lot is gone"), so drying from a Bin and a truck loaded from a Bin move kg of the
  * Bin. `kg` is signed: negative leaves the Bin, positive comes into it.
  */
-export type BinMovementKind = "drying_out" | "drying_back" | "transfer_out" | "transfer_in" | "lot_out" | "lot_back" | "bin_out" | "bin_in";
+export type BinMovementKind = "drying_out" | "drying_back" | "transfer_out" | "transfer_in" | "lot_out" | "lot_back" | "bin_out" | "bin_in" | "year_out" | "year_in";
 
 export interface BinMovement {
   binCode: string;
@@ -193,6 +197,8 @@ export const BIN_MOVEMENT_LABELS: Record<BinMovementKind, string> = {
   lot_back: "Put back from a lot to send",
   bin_out: "Moved to another Bin",
   bin_in: "Moved from another Bin",
+  year_out: "Carried to the next year",
+  year_in: "Carried from the year before",
 };
 
 export const BIN_HISTORY_LABELS: Record<BinHistoryKind, string> = {
@@ -527,7 +533,7 @@ export function warehouseBinStock(
 ): Map<string, WarehouseBinStock> {
   const bins = new Map<string, WarehouseBinStock>();
   const binOf = (binCode: string) => {
-    const bin = bins.get(binCode) ?? { binCode, kg: 0, issuedKg: 0, lots: [], movements: [], history: [] };
+    const bin = bins.get(binCode) ?? { binCode, kg: 0, issuedKg: 0, lots: [], carried: [], movements: [], history: [] };
     bins.set(binCode, bin);
     return bin;
   };

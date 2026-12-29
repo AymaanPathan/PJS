@@ -10,6 +10,8 @@
 import { EventEmitter } from "node:events";
 
 export interface ChangeEvent {
+  /** Which year's portal it was saved in: a page of another year has nothing to read again. */
+  year: number;
   /** The site it happened at; null when the person who made it has no warehouse of their own (an Admin): every page hears it. */
   warehouse: string | null;
   /** Which truck's record may have changed: one, any of them, or none — so a page re-reads one truck, not a thousand. */

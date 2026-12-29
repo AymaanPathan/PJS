@@ -24,10 +24,10 @@ const afterPost = async (url: string) => { heard.length = 0; await app.inject({ 
 
 describe("who hears of a save", () => {
   it("everyone, when it is a BKT: it is the receiving warehouse's truck too", async () => {
-    expect(await afterPost("/api/transfers/BKT-2026-001/dispatch")).toEqual([{ warehouse: null, trucks: "all" }]);
+    expect(await afterPost("/api/transfers/BKT-2026-001/dispatch")).toEqual([{ year: 2026, warehouse: null, trucks: "all" }]);
   });
   it("only the warehouse it happened at, for anything else, with the one truck it was about", async () => {
-    expect(await afterPost("/api/receipts/REC-BKE-2026-0001/branch")).toEqual([{ warehouse: "BOUAKE", trucks: { id: "REC-BKE-2026-0001" } }]);
+    expect(await afterPost("/api/receipts/REC-BKE-2026-0001/branch")).toEqual([{ year: 2026, warehouse: "BOUAKE", trucks: { id: "REC-BKE-2026-0001" } }]);
     expect(await afterPost("/api/transfer-lots/5/weighing")).toMatchObject([{ warehouse: "BOUAKE" }]);
   });
   it("nobody, when the save was refused", async () => {
