@@ -61,12 +61,13 @@ export const RCN_ISSUE_LABELS: Record<RcnIssueField, string> = {
 };
 
 /**
- * Every typed value is required (7 Dec 2026, user: "all the fields are mandatory ... remark is optional"), so the issue is
- * whole before QFS is asked for its check. The worked-out figures aren't: blank, they are worked out. The dry bin is asked
+ * Every typed value is required (7 Dec 2026, user: "all the fields are mandatory ... remark is optional"), except the gross:
+ * the warehouse doesn't weigh the load, production does (user, 29 Dec 2026), so the form asks for neither gross nor net. Only
+ * the client's own report, uploaded, still brings them; without them the load's weight is production's. The worked-out figures aren't: blank, they are worked out. The dry bin is asked
  * only of dried RCN: an undried load never was in a drying bin.
  */
 export function rcnIssueRequired(f: RcnIssueField, v: Partial<RcnIssueValues>): boolean {
-  if (f === "remarks" || f === "bagsKgTyped" || f === "palletKgTyped" || f === "netKgTyped") return false;
+  if (f === "remarks" || f === "grossKg" || f === "bagsKgTyped" || f === "palletKgTyped" || f === "netKgTyped") return false;
   if (f === "dryBin") return (v.rcnType ?? "").trim() !== "Undried RCN";
   return true;
 }

@@ -230,6 +230,17 @@ describe("Quality check (Phase 1, step 2): the warehouse asks, the QFS Officer c
     expect((await call("qfs", "PUT", `/api/production/rcn-receipts/${r.id}/issue`, row)).statusCode).toBe(403);
   });
 
+  // 29 Dec 2026, user: the warehouse doesn't know the gross or net, so its form sends neither.
+  it("saves an issue with no gross weight: the Bin gives up nothing until production's weighing says how much", async () => {
+    const binKg = async () => (await call("wi", "GET", "/api/production/batches/RRT-ANA-03B")).json().bins.find((b: { binCode: string }) => b.binCode === "RRT-10").currentKg as number;
+    const r = (await call("wi", "POST", "/api/production/rcn-receipts", { batchCode: "RRT-ANA-03B", date: "2026-07-21", btmNo: "116", binCode: "RRT-10" })).json();
+    const before = await binKg();
+    const saved = await call("wi", "PUT", `/api/production/rcn-receipts/${r.id}/issue`, { rcnType: "Dry RCN", binStatus: "Running", dryBin: "ANA-01", bagsInStock: "644", bags: "644", avgBagKg: "0.69", pallets: "25", avgPalletKg: "71.32" });
+    expect(saved.statusCode, saved.body).toBe(200);
+    expect(saved.json().issue).toMatchObject({ grossKg: "", bagsKg: 444.36, netKg: null });
+    expect(await binKg()).toBe(before);
+  });
+
   // 14 Dec 2026, client: "the stock will reduce once the RCN transfer to Production. It considered once the BTM issued."
   it("takes the load out of its Bin at the issue's net the moment the BTM is issued, and the Dashboard lists the balance after it", async () => {
     const binKg = async () => (await call("wi", "GET", "/api/production/batches/RRT-ANA-03B")).json().bins.find((b: { binCode: string }) => b.binCode === "RRT-10").currentKg as number;

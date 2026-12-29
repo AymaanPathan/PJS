@@ -2566,7 +2566,8 @@ model RcnIssue {
   avgBagKg      String
   pallets       String?
   avgPalletKg   String?
-  grossKg       String
+  /// Only from the client's uploaded report: the warehouse doesn't weigh the load, production does (29 Dec 2026).
+  grossKg       String?
   /// Typed over the worked-out bag weight, pallet weight, net (7 Dec 2026); null = worked out.
   bagsKgTyped   String?
   palletKgTyped String?
@@ -2630,6 +2631,8 @@ model DayEndWeight {
   /// Kg, as typed; null is "not recorded", not 0.
   dustKg       String?
   voidsKg      String?
+  /// All the day's jute bags, typed at day end (29 Dec 2026); null = the pallets' own bags weights added up.
+  bagsKg       String?
   savedById    String
   savedBy      User                @relation("DayEndSaver", fields: [savedById], references: [id])
   savedAt      DateTime            @default(now())

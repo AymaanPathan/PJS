@@ -25,6 +25,6 @@ export async function saveRcnIssueIn(tx: Prisma.TransactionClient, site: string,
   await receiptAt(tx, site, id);
   const values = Object.fromEntries(RCN_ISSUE_FIELDS.map((f) => [f, blankToNull(input[f])]));
   // The required ones are there: rcnIssueError refused a blank.
-  const data = { ...values, rcnType: values.rcnType!, binStatus: values.binStatus!, bags: values.bags!, avgBagKg: values.avgBagKg!, grossKg: values.grossKg!, savedById: actorId };
+  const data = { ...values, rcnType: values.rcnType!, binStatus: values.binStatus!, bags: values.bags!, avgBagKg: values.avgBagKg!, savedById: actorId };
   await tx.rcnIssue.upsert({ where: { rcnReceiptId: id }, create: { rcnReceiptId: id, ...data }, update: data });
 }

@@ -41,8 +41,9 @@ export async function binMovesAt(names: readonly string[]): Promise<BinMove[]> {
  * The loads that have left their warehouse Bin for production. A load leaves the day its BTM is issued, by the net the
  * warehouse issued (client, 14 Dec 2026: "the stock will reduce once the RCN transfer to Production. It considered once the
  * BTM issued"), so production's later weighing no longer moves the warehouse's stock: the two weights' difference is the
- * issue's own (rcnIssue.ts issueDifference). A load with no issue saved — from before that step existed (4 Dec 2026) —
- * still leaves once production weighed it, as it used to, so the stock of those days doesn't come back.
+ * issue's own (rcnIssue.ts issueDifference). Only the client's uploaded report still gives that net: the warehouse doesn't
+ * weigh the load (user, 29 Dec 2026), so a load issued on screen, like one not issued yet, leaves once production weighed it,
+ * at production's net.
  */
 export async function loadsOutOfBins(batchCodes: string[]): Promise<IssuedLoad[]> {
   if (!batchCodes.length) return [];
@@ -60,7 +61,7 @@ export async function loadsOutOfBins(batchCodes: string[]): Promise<IssuedLoad[]
     // Issued: gone on the BTM's day.
     if (net !== undefined && net !== null) return [{ binCode: l.binCode, netKg: net, date: l.date, ref: l.id }];
     const w = weighings.get(l.id);
-    // Not issued, but weighed by production: the day its final weight was saved, or its day-end's (the load's date).
+    // No net from the warehouse, but weighed by production: the day its final weight was saved, or its day-end's (the load's date).
     return w?.closed ? [{ binCode: l.binCode, netKg: w.netKg, date: l.finalisedAt?.toISOString().slice(0, 10) ?? l.date, ref: l.id }] : [];
   });
 }
