@@ -906,6 +906,8 @@ export interface WorkbookPreview {
   filename: string;
   warehouse: string;
   type: "UNIT" | "CENTRAL";
+  /** Rows of the file are dated in another year than the portal on screen: what to say before saving. */
+  yearWarning: string | null;
   sheets: WorkbookSheetPlan[];
   notices: string[];
   /** Production only: fine print to check against the paper (sheets not read, empty rows, each load's totals). */
@@ -933,6 +935,7 @@ export interface CookerLogLot {
 export interface CookerLogPreview {
   token: string;
   filename: string;
+  yearWarning: string | null;
   sheet: string | null;
   rows: number;
   newLots: number;

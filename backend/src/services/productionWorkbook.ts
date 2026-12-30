@@ -14,6 +14,8 @@ import { cachePut, cacheTake } from "../domain/workbook/cache.js";
 import { exportFilename, filterByDate, type DateRange } from "../domain/workbook/dateFilter.js";
 import { REPORTS, readProductionFiles } from "../domain/productionWorkbook/recognise.js";
 import type { ParsedWorkbook } from "../domain/workbook/types.js";
+import { yearWarningOf } from "../domain/workbook/yearCheck.js";
+import { currentYear } from "../years/context.js";
 import { addTableSheet, BLANK_ID_NOTE } from "../domain/workbook/write.js";
 import { exportRows, monthWord, weekNum, type TabRow } from "../domain/productionWorkbook/exportRows.js";
 import { runProductionWorkbook, type TabResult } from "../domain/productionWorkbook/apply.js";
@@ -113,10 +115,9 @@ export async function downloadProductionWorkbook(site: string, range: DateRange,
     const ws = addTableSheet(wb, tab.title, fields, rows);
     if (tab.color) ws.properties.tabColor = { argb: tab.color };
   }
-  const base = "ANAGROCI - Production";
   return {
     buffer: await wb.xlsx.writeBuffer(),
-    filename: blank ? `${base} - Sample.xlsx` : exportFilename(`${base} - Export`, range, today()),
+    filename: blank ? "ANAGROCI - Production - Sample.xlsx" : exportFilename(`ANAGROCI - ${currentYear()} - Production - Export`, range, today()),
     exported,
     withoutDate,
   };
@@ -190,7 +191,7 @@ export async function previewProductionWorkbook(user: Uploader, site: string, fi
   const filename = files.map((f) => f.name).join(", ");
   const result = await run(site, user, parsed);
   const token = cachePut({ userId: user.id, warehouse: site, filename, parsed, kind: "production" });
-  return { token, filename, warehouse: site, type: "CENTRAL" as const, ...summarize(result) };
+  return { token, filename, warehouse: site, type: "CENTRAL" as const, yearWarning: yearWarningOf(parsed), ...summarize(result) };
 }
 
 export async function commitProductionWorkbook(user: Uploader, token: string) {

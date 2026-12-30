@@ -2,6 +2,7 @@ import { useRef, useState } from "react";
 import { PRODUCTION_PAGE_SIZE, dateCol, inDetails, kgCol, numCol, statusCol, textCol } from "./columns";
 import { saveFile } from "../WorkbookModal";
 import { Button } from "../ui/Button";
+import { Callout } from "../ui/Callout";
 import { DataTable, type Column } from "../ui/DataTable";
 import { Modal } from "../ui/Modal";
 import { Pill } from "../ui/Pill";
@@ -126,6 +127,7 @@ function CookerLogUpload({ batchCode, onClose, onSaved }: { batchCode: string; o
 
         {preview && (
           <>
+            {preview.yearWarning && <Callout text={preview.yearWarning} />}
             <p className="text-[12px] text-warmstone-500">{preview.filename} · sheet {preview.sheet ?? "-"} · {count(preview.rows)} lines</p>
             <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
               <StatBlock icon="add_circle" label="Lots to start" value={count(preview.newLots)} sub="Step 1, from the file" />

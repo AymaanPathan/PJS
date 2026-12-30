@@ -38,6 +38,12 @@ Start a production run › Stock from earlier years**. The table has a line for 
 - Not carried: stock in Unit warehouses, and anything already in production (silos, kernels, packed pouches). Those are finished in
   the year they started in.
 
+## Excel files
+
+The files are the same every year. An upload goes into the year on screen, and a download holds only that year's records; its name says
+which (`ANAGROCI - 2026 - Unit Warehouse - Export 2027-01-05.xlsx`). When a file has rows dated in another year, the preview says so
+before anything is saved. It only warns: a truck of 30 December may belong in the new year.
+
 ## Numbers
 
 IDs carry the portal's year (`REC-BKE-2027-0001`), even for a truck dated 30 December 2026 but entered in 2027. By its date it would

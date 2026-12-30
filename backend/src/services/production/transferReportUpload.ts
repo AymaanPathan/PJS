@@ -10,6 +10,7 @@ import { cachePut, cacheTake } from "../../domain/workbook/cache.js";
 import { readWorkbook } from "../../domain/workbook/read.js";
 import type { ParsedWorkbook } from "../../domain/workbook/types.js";
 import { TRANSFER_REPORT, runTransferReport, transferHeaderRow, type TransferResult } from "../../domain/productionWorkbook/transferReport.js";
+import { yearWarningOf } from "../../domain/workbook/yearCheck.js";
 import { ImportTokenError } from "../imports.js";
 import { appliedOf, summarize, type Uploader } from "../productionWorkbook.js";
 import { procurementBinStock } from "./batches.js";
@@ -46,7 +47,7 @@ export async function previewTransferReport(user: Uploader, site: string, buffer
   const parsed = await readWorkbook(buffer, { headerRow: transferHeaderRow });
   const result = await run(site, user, parsed);
   const token = cachePut({ userId: user.id, warehouse: site, filename, parsed, kind: "transfer_report" });
-  return { token, filename, warehouse: site, type: "CENTRAL" as const, ...shape(result) };
+  return { token, filename, warehouse: site, type: "CENTRAL" as const, yearWarning: yearWarningOf(parsed), ...shape(result) };
 }
 
 export async function commitTransferReport(user: Uploader, token: string) {
