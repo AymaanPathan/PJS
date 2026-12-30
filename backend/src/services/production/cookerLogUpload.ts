@@ -13,6 +13,7 @@ import { ForbiddenError, ValidationError } from "../../domain/validation.js";
 import { cachePut, cacheTake } from "../../domain/workbook/cache.js";
 import { readWorkbook } from "../../domain/workbook/read.js";
 import type { ParsedWorkbook } from "../../domain/workbook/types.js";
+import { yearWarningOf } from "../../domain/workbook/yearCheck.js";
 import { addTableSheet } from "../../domain/workbook/write.js";
 import { runCookerLogFile, type CookerLogResult } from "../../domain/productionWorkbook/cookerLogFile.js";
 import { monthWord, weekNum } from "../../domain/productionWorkbook/exportRows.js";
@@ -69,14 +70,14 @@ const summarize = (r: CookerLogResult) => ({
   notices: r.notices,
 });
 
-export type CookerLogPreview = ReturnType<typeof summarize> & { token: string; filename: string };
+export type CookerLogPreview = ReturnType<typeof summarize> & { token: string; filename: string; yearWarning: string | null };
 
 export async function previewCookerLog(user: Uploader, site: string, runCode: string, buffer: Buffer, filename: string): Promise<CookerLogPreview> {
   const batchCode = await runOf(site, runCode);
   const parsed = await readWorkbook(buffer);
   const result = await run(site, user, batchCode, parsed);
   const token = cachePut({ userId: user.id, warehouse: site, filename, parsed, kind: "cooker_log", batchCode });
-  return { token, filename, ...summarize(result) };
+  return { token, filename, yearWarning: yearWarningOf(parsed), ...summarize(result) };
 }
 
 export async function commitCookerLog(user: Uploader, token: string) {

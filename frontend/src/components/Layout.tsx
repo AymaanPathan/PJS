@@ -5,6 +5,7 @@ import { useAuth } from "../state/AuthContext";
 import { usePendingApprovals } from "../state/PendingApprovals";
 import { ROLE_LABEL } from "../data/roles";
 import { WAREHOUSE_TYPE_LABEL } from "../data/warehouseTypes";
+import { YearMenu } from "./YearMenu";
 import { IS_DEMO } from "../config/appMode";
 import { DemoUserMenu } from "./demo/DemoUserMenu";
 import { LeftDemoNotice } from "./demo/LeftDemoNotice";
@@ -63,7 +64,7 @@ export function Layout({ children }: { children: ReactNode }) {
           {me && (
             <div className="ml-auto flex items-center gap-3 shrink-0">
               {/* In the fixed header, so it is on screen however far down the page is scrolled. */}
-              {IS_DEMO && <Pill tone="decision" label="Demo mode" />}
+              {IS_DEMO ? <Pill tone="decision" label="Demo mode" /> : <YearMenu />}
               {/* Which kind of warehouse this user is assigned to (their warehouse's Unit/Central type).
                   An admin has none, so no badge; in the demo it would read as a second "Demo mode" flag. */}
               {!IS_DEMO && me.warehouseType && (

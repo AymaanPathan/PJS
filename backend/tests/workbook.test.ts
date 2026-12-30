@@ -527,8 +527,8 @@ describe("Unit vs Central, and who may use it", { timeout: 60_000 }, () => {
     const today = new Date().toISOString().slice(0, 10);
     expect(name(await get("wi", "/api/workbook/template"))).toBe("ANAGROCI - Unit Warehouse - Sample.xlsx");
     expect(name(await get("wiY", "/api/workbook/template"))).toBe("ANAGROCI - Central Warehouse - Sample.xlsx");
-    expect(name(await get("wi", "/api/workbook"))).toBe(`ANAGROCI - Unit Warehouse - Export ${today}.xlsx`);
-    expect(name(await get("wiY", "/api/workbook?from=2026-09-01&to=2026-09-30"))).toBe("ANAGROCI - Central Warehouse - Export 2026-09-01 to 2026-09-30.xlsx");
+    expect(name(await get("wi", "/api/workbook"))).toBe(`ANAGROCI - 2026 - Unit Warehouse - Export ${today}.xlsx`);
+    expect(name(await get("wiY", "/api/workbook?from=2026-09-01&to=2026-09-30"))).toBe("ANAGROCI - 2026 - Central Warehouse - Export 2026-09-01 to 2026-09-30.xlsx");
   });
 
   it("lists the section's sheets by their plain titles", async () => {

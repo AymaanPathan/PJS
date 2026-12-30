@@ -97,6 +97,7 @@ export async function listAvailableBins(site: string): Promise<AvailableBin[]> {
         binCode: code,
         store: lotWarehouses.length ? lotWarehouses.join(" / ") : (storeOf.get(code) ?? null),
         lots: s?.lots ?? [],
+        carried: s?.carried ?? [],
         kg: s?.kg ?? 0,
         lotCount: s?.lots.length ?? 0,
         lotsWithoutKg: s?.lots.filter((l) => l.kg === undefined).length ?? 0,

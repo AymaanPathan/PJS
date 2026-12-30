@@ -1,7 +1,8 @@
 import { useMemo, useState, type FormEvent } from "react";
 import { useNavigate } from "react-router-dom";
-import { formatTonnes } from "../../components/production/batchUi";
+import { formatKg, formatTonnes } from "../../components/production/batchUi";
 import { binQualityColumns } from "../../components/production/binQualityColumns";
+import { CarryForwardCard } from "../../components/production/CarryForwardCard";
 import { PageHeader } from "../../components/ui/PageHeader";
 import { DateInput } from "../../components/ui/DateInput";
 import { Button } from "../../components/ui/Button";
@@ -39,7 +40,7 @@ function unavailableReason(b: AvailableBin, words: RunWords): string | undefined
 export function NewProductionRunPage() {
   const navigate = useNavigate();
   const words = runWordsFor(useMe().role);
-  const { rows: bins, loading, error: loadError } = useBatchBins();
+  const { rows: bins, loading, error: loadError, refetch } = useBatchBins();
   // An admin picks the factory on the runs list; with more than one, say which this run is for.
   const { factory, factories } = useProductionFactory();
   const [selected, setSelected] = useState<string[]>([]);
@@ -64,10 +65,19 @@ export function NewProductionRunPage() {
         <input type="checkbox" disabled={Boolean(unavailableReason(b, words))} checked={selected.includes(b.binCode)} onChange={() => toggle(b.binCode)} aria-label={`Select ${b.binCode}`} />
       ),
     },
-    textCol("Bin", (b) => b.binCode, { mono: true, strong: true }),
+    {
+      ...textCol<AvailableBin>("Bin", (b) => b.binCode, { mono: true, strong: true }),
+      render: (b) => (
+        <span>
+          <span className="block font-mono font-semibold">{b.binCode}</span>
+          {b.carried.length > 0 && <span className="block font-sans text-[11px] font-semibold text-warmstone-500">Includes {b.carried.map((c) => `${formatKg(c.kg)} from ${c.stockYear}`).join(" and ")}</span>}
+        </span>
+      ),
+    },
     textCol("Warehouse", (b) => b.store, { mono: true }),
     // The Bin's quality, not its trucks (26 Nov 2026, user): production picks Bins by moisture and KOR.
-    ...binQualityColumns<AvailableBin>((b) => b.lots),
+    // Stock from earlier years has no Lots here, but it kept the quality it had.
+    ...binQualityColumns<AvailableBin>((b) => [...b.lots, ...b.carried]),
     numCol("Lots", (b) => b.lotCount, { digits: 0 }),
     { ...kgCol("Net stock", (b) => b.kg, { zeroAsDash: true, strong: true }), render: (b) => (b.kg ? <b className="font-semibold">{formatTonnes(b.kg)}</b> : "-") },
     statusCol("Can be taken", (b) => unavailableReason(b, words) ?? "Yes", (b) => {
@@ -118,7 +128,7 @@ export function NewProductionRunPage() {
             </div>
           )}
         </Card>
-
+        <CarryForwardCard onChanged={() => void refetch()} />
         </div>
 
         <aside className="bg-white border border-warmstone-200 rounded-2xl p-5 shadow-xs space-y-4 lg:sticky lg:top-20">

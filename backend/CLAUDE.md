@@ -24,6 +24,8 @@ src/serialize.ts        toReceiptRecord(): row -> wire shape, with status attach
 src/demo/               Demo mode (docs/DEMO_MODE.md): the practice data and its reset. Only loaded into a "*_demo"
                         database by a server with DEMO_MODE=true. A new rule or a renamed sheet column can stop the practice
                         data loading: tests/demoData.test.ts says so.
+src/years/              The portal by year (docs/YEARS.md): the request's year, each year's schema, shared accounts. `prisma` is
+                        already the request's year; use `accountsDb` only for sessions and users.
 prisma/schema.prisma    63 models. The 16 stage tables and 25 production tables are GENERATED (see
                         packages/contract's gen-prisma-models.ts / gen-production-map.ts) — don't
                         hand-edit their columns; regenerate.

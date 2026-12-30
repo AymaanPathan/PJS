@@ -14,6 +14,10 @@ import {
   parseSiteId, parseTransferId, siteIdPrefix, transferIdPrefix, yearOf,
 } from "@anagroci/contract/domain/ids";
 import { ValidationError } from "../domain/validation.js";
+import { DEMO_MODE } from "../demo/mode.js";
+import { FIRST_YEAR, nextYearToOpen } from "@anagroci/contract/domain/portalYear";
+import { currentYear } from "../years/context.js";
+import { openYears } from "../years/openYears.js";
 
 type Tx = Prisma.TransactionClient;
 
@@ -51,10 +55,18 @@ export async function warehouseCodeFor(tx: Tx, warehouse: string): Promise<strin
   return row.code;
 }
 
-function requireYear(date: string, what: string): number {
+/**
+ * The year printed in an ID is its date's — unless that year has a portal of its own, or is the next to get one: a 2027 truck
+ * dated 30 December 2026 would otherwise take a number 2026 already gave another truck. There it is the portal's own year.
+ * Demo mode has one portal whose dates move with the day, so it goes by the date.
+ */
+async function requireYear(date: string, what: string): Promise<number> {
   const year = yearOf(date);
   if (year === undefined) throw new ValidationError(`${what} must be a YYYY-MM-DD date to issue an ID (got "${date}").`);
-  return year;
+  const portal = currentYear();
+  if (DEMO_MODE || year === portal) return year;
+  if (portal !== FIRST_YEAR) return portal;
+  return year === nextYearToOpen(await openYears()) || (await openYears()).includes(year) ? portal : year;
 }
 
 function highestSeq(values: (string | null)[], parse: (v: string) => number | undefined): number {
@@ -195,7 +207,7 @@ function allocator(start: number, format: (seq: number) => string): IdAllocator 
 export async function receiptIdAllocator(tx: Tx, warehouse: string, arrivalDate: string): Promise<IdAllocator> {
   const code = await warehouseCodeFor(tx, warehouse);
   const site = (await siteOf(tx, warehouse))!;
-  const year = requireYear(arrivalDate, "The arrival date");
+  const year = await requireYear(arrivalDate, "The arrival date");
   return allocator(await highestReceiptSeq(tx, site, year), (s) => formatReceiptId(code, year, s));
 }
 
@@ -207,7 +219,7 @@ export async function nextReceiptId(tx: Tx, warehouse: string, arrivalDate: stri
 export async function lotNumberAllocator(tx: Tx, warehouse: string, date: string, what = "The date"): Promise<IdAllocator> {
   const code = await warehouseCodeFor(tx, warehouse);
   const site = (await siteOf(tx, warehouse))!;
-  const year = requireYear(date, what);
+  const year = await requireYear(date, what);
   return allocator(await highestLotSeq(tx, site, siteIdPrefix("LOT", code, year), year), (s) => formatLotNumber(code, year, s));
 }
 
@@ -218,14 +230,14 @@ export async function nextLotNumber(tx: Tx, warehouse: string, arrivalDate: stri
 export async function nextDeliveryPlanId(tx: Tx, warehouse: string, expectedArrivalDate: string): Promise<string> {
   const code = await warehouseCodeFor(tx, warehouse);
   const site = (await siteOf(tx, warehouse))!;
-  const year = requireYear(expectedArrivalDate, "The expected arrival date");
+  const year = await requireYear(expectedArrivalDate, "The expected arrival date");
   return formatDeliveryPlanId(code, year, (await highestDeliveryPlanSeq(tx, site, year)) + 1);
 }
 
 /** RCN Receipts are numbered per factory site and year, over the loads of every batch at that site. */
 export async function nextRcnReceiptId(tx: Tx, site: string, date: string): Promise<string> {
   const code = await warehouseCodeFor(tx, site);
-  const year = requireYear(date, "The receipt date");
+  const year = await requireYear(date, "The receipt date");
   const rows = await tx.rcnReceipt.findMany({ where: { batch: { warehouse: site } }, select: { id: true } });
   return formatRcnReceiptId(code, year, highestSeq(rows.map((r) => r.id), sameKindYear("RR", year)) + 1);
 }
@@ -233,13 +245,13 @@ export async function nextRcnReceiptId(tx: Tx, site: string, date: string): Prom
 /** PR-<code>-<year>-NNN for a production run started from the screen; a run named in an uploaded workbook keeps its name. */
 export async function nextProductionRunId(tx: Tx, site: string, date: string): Promise<string> {
   const code = await warehouseCodeFor(tx, site);
-  const year = requireYear(date, "The start date");
+  const year = await requireYear(date, "The start date");
   const rows = await tx.productionBatch.findMany({ where: { warehouse: site }, select: { code: true } });
   return formatProductionRunId(code, year, highestSeq(rows.map((r) => r.code), sameKindYear("PR", year)) + 1);
 }
 
 export async function nextTransferId(tx: Tx, transferDate: string): Promise<string> {
-  const year = requireYear(transferDate, "The transfer date");
+  const year = await requireYear(transferDate, "The transfer date");
   return formatTransferId(year, (await highestTransferSeq(tx, year)) + 1);
 }
 

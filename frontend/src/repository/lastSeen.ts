@@ -7,7 +7,7 @@
  * IndexedDB, not localStorage: a thousand trucks are over 2 MB, about all localStorage holds. Blocked or full storage only
  * means nothing is remembered.
  */
-import { storageKey } from "../config/appMode";
+import { IS_DEMO, storageKey } from "../config/appMode";
 import type { ReceiptRecord } from "../types/receipt";
 import type { LedgerEntries } from "./juteRepo";
 import type { Masters } from "./mastersRepo";
@@ -62,7 +62,17 @@ export async function readLastSeen(userId: string): Promise<LastSeen | null> {
 export const saveLastSeen = (userId: string, seen: Omit<LastSeen, "savedAt">) =>
   run("readwrite", (s) => s.put({ ...seen, userId, build: BUILD, savedAt: new Date().toISOString() } satisfies Kept, KEY));
 
-export const clearLastSeen = () => run("readwrite", (s) => s.clear());
+/** Every year's copy, not only this one's: one sign-in, and so one sign-out, is for all of them. */
+export async function clearLastSeen(): Promise<void> {
+  await run("readwrite", (s) => s.clear());
+  if (IS_DEMO) return;
+  try {
+    // Older Firefox can't list them; a copy left behind is still only ever read by the user it was saved for.
+    for (const { name } of await indexedDB.databases()) {
+      if (name && name !== DB && /^(y\d{4}:)?anagroci-last-seen$/.test(name)) indexedDB.deleteDatabase(name);
+    }
+  } catch { /* nothing more to forget */ }
+}
 
 export function markLastSeenInUse(inUse: boolean): void {
   try { if (inUse) sessionStorage.setItem(IN_USE, "1"); else sessionStorage.removeItem(IN_USE); } catch { /* storage blocked: nothing was remembered either */ }

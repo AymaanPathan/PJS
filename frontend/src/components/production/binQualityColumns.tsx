@@ -9,7 +9,7 @@ const fmt = (n: number, digits: number) => n.toLocaleString("en-US", { minimumFr
  * truck information"). The average of its Lots' latest readings by kg (contract binQuality), with the lowest–highest Lot under
  * it, since a Bin mixes Lots; "-" when no Lot in it has a reading. Filterable as numbers, like every production column.
  */
-export function binQualityColumns<T>(lotsOf: (row: T) => readonly LotInBin[]): Column<T>[] {
+export function binQualityColumns<T>(lotsOf: (row: T) => readonly Pick<LotInBin, "kg" | "moisture" | "kor">[]): Column<T>[] {
   const cell = (row: T, key: "moisture" | "kor", unit: string, digits: number) => {
     const q = binQuality(lotsOf(row));
     const avg = q[key];

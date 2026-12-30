@@ -6,7 +6,7 @@ import { BIN_HISTORY_LABELS, type BinHistoryEntry, type BinHistoryKind, type Bin
 import { normalizeSupplierName } from "./supplierCode.js";
 
 /** What brings RCN into a Bin; every other kind takes it out. Needed for an entry with no kg, whose sign can't say. */
-const IN_KINDS: ReadonlySet<BinHistoryKind> = new Set(["lot_in", "lot_arrived", "drying_back", "transfer_in", "lot_back", "bin_in"]);
+const IN_KINDS: ReadonlySet<BinHistoryKind> = new Set(["lot_in", "lot_arrived", "drying_back", "transfer_in", "lot_back", "bin_in", "year_in"]);
 
 /** One kind of movement, added up. */
 export interface BinFlow {

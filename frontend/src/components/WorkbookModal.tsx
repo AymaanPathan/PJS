@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { Callout } from "./ui/Callout";
 import { Modal } from "./ui/Modal";
 import { Pill } from "./ui/Pill";
 import { DateRangeInputs, type DateRange } from "./ui/DateRangeInputs";
@@ -502,6 +503,7 @@ function UploadBody({ warehouse, sectionLabel, onCommitted, client }: { warehous
 
       {preview && (
         <div className="space-y-4">
+          {preview.yearWarning && <Callout text={preview.yearWarning} />}
           {preview.notices.length > 0 && (
             <ul className="text-[12px] text-ambernut-800 bg-ambernut-100 rounded-lg px-3 py-2 space-y-0.5 list-disc list-inside">
               {preview.notices.map((n, i) => <li key={i}>{n}</li>)}

@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { buttonClass } from "../components/ui/Button";
 import { Pill } from "../components/ui/Pill";
-import { DEMO_ROOT, IS_DEMO } from "../config/appMode";
+import { DEMO_ROOT, IS_DEMO, YEAR } from "../config/appMode";
 import { ApiError } from "../repository/api";
 import { useAuth } from "../state/AuthContext";
 
@@ -36,7 +36,7 @@ export function LoginPage() {
           </div>
           <div>
             <div className="font-bold text-[16px] tracking-tight text-warmstone-900">ANAGROCI</div>
-            <div className="text-[12px] font-medium text-warmstone-500">RCN Tracking · sign in</div>
+            <div className="text-[12px] font-medium text-warmstone-500">RCN Tracking{YEAR ? ` ${YEAR}` : ""} · sign in</div>
           </div>
           {IS_DEMO && <div className="ml-auto shrink-0"><Pill tone="decision" label="Demo mode" /></div>}
         </div>

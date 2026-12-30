@@ -19,7 +19,7 @@ src/state/AuthContext.tsx   `useAuth()` / `useMe()` — who is signed in. App.ts
                              `components/RequireRole`, nav items carry `roles` (config/nav.ts) — both
                              are courtesy; backend/src/auth/policy.ts is the real gate. Non-admins are
                              pinned to their own warehouse's section in SiteContext.
-src/config/appMode.ts        Real app or demo mode (/demo), read once from the address. The router and api.ts start from its
+src/config/appMode.ts        Real app or demo mode (/demo), and the year (/2027), read once from the address. The router and api.ts start from its
                              APP_ROOT; browser storage keys go through its storageKey. Use a router link, never a bare
                              href="/…": that would leave the demo.
 src/config/sites.ts          Builds the warehouse sections FROM THE WAREHOUSES MASTER (`sitesFrom`) —

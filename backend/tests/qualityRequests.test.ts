@@ -227,16 +227,16 @@ describe("live updates", () => {
     const stop = onChange((e) => heard.push(e));
     try {
       const request = await freshBefore();
-      expect(heard).toContainEqual({ warehouse: UNIT, trucks: "none" });
+      expect(heard).toContainEqual({ year: 2026, warehouse: UNIT, trucks: "none" });
       heard.length = 0;
       await call("wi", "POST", "/api/quality-requests/find", { kind: "drying_before", scope: binScope });
       await call("qfs", "GET", "/api/quality-checks");
       expect(heard).toEqual([]);
       const sent = (await answer(request.id, BEFORE)).json() as { id: number };
-      expect(heard).toEqual([{ warehouse: UNIT, trucks: "none" }]);
+      expect(heard).toEqual([{ year: 2026, warehouse: UNIT, trucks: "none" }]);
       heard.length = 0;
       await approve(sent.id);
-      expect(heard).toEqual([{ warehouse: UNIT, trucks: "all" }]);
+      expect(heard).toEqual([{ year: 2026, warehouse: UNIT, trucks: "all" }]);
     } finally { stop(); }
   });
 });

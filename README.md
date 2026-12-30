@@ -129,6 +129,11 @@ npm -w backend test          # needs the db running
 npm run gen:check            # fails if the generated stage map is stale
 ```
 
+## Years
+
+Each year is a portal of its own at `/2026`, `/2027`…, opened by an Admin from the year button in the header. Only RCN left in the
+factory's Bins can be carried into the next year. See [docs/YEARS.md](docs/YEARS.md).
+
 ## Demo mode
 
 http://localhost:8080/demo is the same app on its own database of demo data, for teaching people without touching the real

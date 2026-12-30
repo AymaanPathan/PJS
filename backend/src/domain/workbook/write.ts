@@ -11,6 +11,7 @@ import { exportFilename, filterByDate, type DateRange } from "./dateFilter.js";
 import { sheetsFor } from "./sheets.js";
 import { hiddenKeys } from "./fields.js";
 import type { Role } from "@anagroci/contract/data/roles";
+import { currentYear } from "../../years/context.js";
 
 export interface BuiltWorkbook {
   buffer: ExcelJS.Buffer;
@@ -55,12 +56,12 @@ export function addTableSheet(
 export const sectionLabel =(type: WarehouseType) => (type === "UNIT" ? "Unit" : "Central");
 
 /**
- * `ANAGROCI - Unit Warehouse - Sample.xlsx`, or `… - Export 2026-10-01.xlsx` (the date, or the range
- * when one was chosen). The section is in the name; the site's own name is deliberately not.
+ * `ANAGROCI - Unit Warehouse - Sample.xlsx`, or `ANAGROCI - 2026 - Unit Warehouse - Export 2026-10-01.xlsx`: the year whose
+ * portal it is from, then the date, or the range when one was chosen. The section is in the name; the site's own name is deliberately not.
  */
 export function workbookFilename(type: WarehouseType, range: DateRange, blank: boolean, today: string): string {
-  const base = `ANAGROCI - ${sectionLabel(type)} Warehouse`;
-  return blank ? `${base} - Sample.xlsx` : exportFilename(`${base} - Export`, range, today);
+  const section = `${sectionLabel(type)} Warehouse`;
+  return blank ? `ANAGROCI - ${section} - Sample.xlsx` : exportFilename(`ANAGROCI - ${currentYear()} - ${section} - Export`, range, today);
 }
 
 export async function buildWorkbookFile(args: {

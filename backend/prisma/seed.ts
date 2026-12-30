@@ -13,6 +13,8 @@
 import { PrismaClient } from "@prisma/client";
 import { hashPassword } from "../src/auth/password.js";
 import { ensureDemoUsers } from "./demoUsers.js";
+import { updateOpenYears } from "../src/services/years.js";
+import { accountsDb } from "../src/db.js";
 
 const prisma = new PrismaClient();
 
@@ -36,8 +38,11 @@ async function main() {
   await ensureBootstrapAdmin();
   const demo = await ensureDemoUsers(prisma);
   if (demo.length) console.log(`Created demo users: ${demo.join(", ")}.`);
+  // `migrate deploy` just brought the first year's tables up to date; the later years' are schemas of their own.
+  const years = await updateOpenYears();
+  if (years.length) console.log(`Up to date: ${years.join(", ")}.`);
 }
 
 main()
   .catch((e) => { console.error(e); process.exit(1); })
-  .finally(() => prisma.$disconnect());
+  .finally(() => Promise.all([prisma.$disconnect(), accountsDb.$disconnect()]));

@@ -47,6 +47,9 @@ disjoint bin/warehouse namespaces across sheets. These get stored verbatim and r
 (`backend/src/domain/dataQuality/`), never cleaned, coerced, or dropped. If you find a new one, add
 a check — don't patch the importer to make it disappear.
 
+**Each year is a portal of its own** (docs/YEARS.md): one Postgres schema per year, chosen by the address. Never name a schema in a
+migration or raw SQL, and never read another year's data except through `carryForward.ts`.
+
 ## Precedence when sources conflict
 
 The client's Oct 2026 APPLICATION VIEW workbook and its covering email

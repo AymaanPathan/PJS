@@ -159,6 +159,7 @@ model Bin {
   lotReturns    TransferLotReturn[]
   movesOut      BinMove[]            @relation("BinMoveFrom")
   movesIn       BinMove[]            @relation("BinMoveTo")
+  yearCarries   YearCarry[]
 }
 
 model Origin {
@@ -3032,6 +3033,7 @@ model User {
   binStagesEdited         BinStageEntry[]                @relation("BinStageEditedBy")
   binActivitiesEntered    BinActivityEntry[]             @relation("BinActivityEnteredBy")
   binMoves                BinMove[]                      @relation("BinMoveCreatedBy")
+  yearCarries             YearCarry[]                    @relation("YearCarryCreatedBy")
   binActivitiesEdited     BinActivityEntry[]             @relation("BinActivityEditedBy")
   juteVendorReceipts      JuteVendorReceipt[]            @relation("JuteVendorReceiptAuthor")
   juteEmptyBagReceipts    JuteEmptyBagReceipt[]          @relation("JuteEmptyBagReceiptAuthor")
@@ -3428,6 +3430,30 @@ model BinMove {
   createdAt   DateTime @default(now())
   createdById String?
   createdBy   User?    @relation("BinMoveCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+
+  @@index([warehouse])
+}
+
+/// RCN moved from an earlier year into the same Bin in this year, for production (28 Dec 2026, client). Saved in the new
+/// year only; the old year's stock reads it from here (services/binStock.ts), so the kg is never in both.
+model YearCarry {
+  id          Int      @id @default(autoincrement())
+  /// The portal whose Bin it left.
+  fromYear    Int
+  /// The year the RCN belongs to: fromYear, or an earlier one it had been moved from (30 Dec 2026).
+  stockYear   Int
+  /// The factory site the Bin belongs to.
+  warehouse   String
+  binCode     String
+  bin         Bin      @relation(fields: [binCode], references: [code])
+  kg          Decimal  @db.Decimal(14, 2)
+  /// The Bin's average moisture and KOR in the old year at that moment (contract binQuality); null when not measured.
+  moisture    Float?
+  kor         Float?
+  date        DateTime @db.Date
+  createdAt   DateTime @default(now())
+  createdById String?
+  createdBy   User?    @relation("YearCarryCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
 
   @@index([warehouse])
 }

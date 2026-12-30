@@ -15,6 +15,7 @@ import { readWorkbook } from "../domain/workbook/read.js";
 import type { Ctx, ReceiptOp, RowError, WorkbookPlan } from "../domain/workbook/types.js";
 import { RowFailure } from "../domain/workbook/rowFailure.js";
 import { sheetByTitle } from "../domain/workbook/sheets.js";
+import { yearWarningOf } from "../domain/workbook/yearCheck.js";
 import { buildWorkbookFile } from "../domain/workbook/write.js";
 import { ImportRejectedError, ImportTokenError } from "./imports.js";
 
@@ -102,7 +103,7 @@ export async function previewWorkbook(user: Uploader, section: Section, buffer: 
     }
   }
   const token = cachePut({ userId: user.id, warehouse: section.warehouse, filename, parsed });
-  return { token, filename, warehouse: section.warehouse, type: section.type, ...summarize(plan) };
+  return { token, filename, warehouse: section.warehouse, type: section.type, yearWarning: yearWarningOf(parsed), ...summarize(plan) };
 }
 
 export async function commitWorkbook(user: Uploader, token: string) {

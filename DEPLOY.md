@@ -63,6 +63,11 @@ while no admin exists, so it never overwrites a changed password. After the firs
 real users under Administration › Users and change the admin password. There are no demo accounts in
 production.
 
+## Years
+
+Each year is its own portal and its own schema in the one database (`docs/YEARS.md`). Every start also updates the years opened so
+far. Backups must take the whole database, not only the `public` schema.
+
 ## Demo mode
 
 `https://<domain>/demo` is the app on demo data, for training: `backend-demo` and `db-demo`, on a network of their own. Set

@@ -18,6 +18,11 @@ export default defineConfig({
         changeOrigin: true,
         rewrite: (path: string) => path.replace(/^\/demo/, ''),
       },
+      // A year's portal, /2027/api (contract domain/portalYear.ts): the backend reads the year from the address itself.
+      '^/20\\d\\d/api': {
+        target: process.env.VITE_API_TARGET ?? 'http://localhost:3000',
+        changeOrigin: true,
+      },
       '/api': {
         target: process.env.VITE_API_TARGET ?? 'http://localhost:3000',
         changeOrigin: true,

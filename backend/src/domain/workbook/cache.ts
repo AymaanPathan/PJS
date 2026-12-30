@@ -4,6 +4,7 @@
  * are gone, which just means "preview again". Used exactly once: a token can't be committed twice.
  */
 import { randomUUID } from "node:crypto";
+import { currentYear } from "../../years/context.js";
 import type { ParsedWorkbook } from "./types.js";
 
 export interface PreviewEntry {
@@ -18,18 +19,20 @@ export interface PreviewEntry {
 }
 
 const TTL_MS = 15 * 60 * 1000;
-const cache = new Map<string, PreviewEntry & { expires: number }>();
+const cache = new Map<string, PreviewEntry & { expires: number; year: number }>();
 
 export function cachePut(entry: PreviewEntry): string {
   const now = Date.now();
   for (const [k, v] of cache) if (v.expires < now) cache.delete(k);
   const token = randomUUID();
-  cache.set(token, { ...entry, expires: now + TTL_MS });
+  cache.set(token, { ...entry, expires: now + TTL_MS, year: currentYear() });
   return token;
 }
 
 export function cacheTake(token: string): PreviewEntry | undefined {
   const hit = cache.get(token);
+  // Checked against its own year's records, so it can only be saved there.
+  if (hit && hit.year !== currentYear()) return undefined;
   cache.delete(token);
   return hit && hit.expires >= Date.now() ? hit : undefined;
 }

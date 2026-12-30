@@ -1,4 +1,4 @@
-import type { BatchStatus, LotInBin } from "../domain/productionBatch.js";
+import type { BatchStatus, CarriedStock, LotInBin } from "../domain/productionBatch.js";
 
 /** A factory warehouse bin offered on the New batch screen. */
 export interface AvailableBin {
@@ -10,6 +10,8 @@ export interface AvailableBin {
   store: string | null;
   /** The Lots in the bin, each tracing back to its truck (or the BKT that brought it): the trucks to open when the bin adds no kg. */
   lots: LotInBin[];
+  /** RCN of earlier years left in it, oldest first: no Lots, only kg and the quality it had. */
+  carried: CarriedStock[];
   /** Current stock (kg), worked out from the procurement Lots in it. */
   kg: number;
   lotCount: number;

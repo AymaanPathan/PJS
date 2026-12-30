@@ -24,6 +24,8 @@ declare module "fastify" {
 // and a person whose session already expired must still be able to clear the cookie.
 // /api/demo/people exists only on the demo server (routes/demo.ts).
 const PUBLIC_PATHS = new Set(["/api/health", "/api/auth/login", "/api/auth/logout", "/api/demo/people"]);
+// Which years are open is read before signing in, to know which one to open. Opening one (the POST) is an Admin's.
+const isPublic = (method: string, path: string) => PUBLIC_PATHS.has(path) || (method === "GET" && path === "/api/years");
 
 /**
  * Called directly (not app.register) so the hook lands on the root instance and covers every route
@@ -33,7 +35,7 @@ export function registerAuth(app: FastifyInstance) {
   app.addHook("onRequest", async (req) => {
     const path = req.url.split("?")[0];
     // Only /api is gated: the SPA itself is served by nginx, not this process.
-    if (!path.startsWith("/api") || PUBLIC_PATHS.has(path)) return;
+    if (!path.startsWith("/api") || isPublic(req.method, path)) return;
     const token = parseCookie(req.headers.cookie ?? "")[SESSION_COOKIE];
     const user = token ? await userForToken(token) : null;
     if (!user) throw new UnauthorizedError();
