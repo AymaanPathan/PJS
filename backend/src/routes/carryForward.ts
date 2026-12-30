@@ -1,4 +1,4 @@
-/** Last year's RCN brought into this year for production. The warehouse's work, as starting a run is; thin, like productionBatches.ts. */
+/** Earlier years' RCN moved into this year for production. The warehouse's work, as starting a run is; thin, like productionBatches.ts. */
 import type { FastifyInstance } from "fastify";
 import type { YearCarryDraft } from "@anagroci/contract/domain/yearCarry";
 import { currentUser, requireRole } from "../auth/plugin.js";

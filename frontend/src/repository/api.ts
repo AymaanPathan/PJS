@@ -593,7 +593,7 @@ export const api = {
 
   // ── Production Phase 0: batches (client's "Phase 1 — Batch & Intake" doc). ──
   listBatchBins: () => request<AvailableBin[]>(prod("/production/batch-bins")),
-  /** Last year's RCN the factory may still use, and what was brought over. Each write answers with the new state. */
+  /** Earlier years' RCN the factory may still use, and what was moved here. Each write answers with the new state. */
   carryForward: () => request<CarryForwardView>(prod("/production/carry-forward")),
   carryStock: (d: YearCarryDraft) => request<CarryForwardView>(prod("/production/carry-forward"), { method: "POST", body: JSON.stringify(d) }),
   undoCarry: (id: number) => request<CarryForwardView>(prod(`/production/carry-forward/${id}`), { method: "DELETE" }),

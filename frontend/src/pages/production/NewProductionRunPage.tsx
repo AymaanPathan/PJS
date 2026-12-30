@@ -70,13 +70,13 @@ export function NewProductionRunPage() {
       render: (b) => (
         <span>
           <span className="block font-mono font-semibold">{b.binCode}</span>
-          {b.carried.length > 0 && <span className="block font-sans text-[11px] font-semibold text-warmstone-500">Includes {formatKg(b.carried.reduce((a, c) => a + c.kg, 0))} from {b.carried[0]!.fromYear}</span>}
+          {b.carried.length > 0 && <span className="block font-sans text-[11px] font-semibold text-warmstone-500">Includes {b.carried.map((c) => `${formatKg(c.kg)} from ${c.stockYear}`).join(" and ")}</span>}
         </span>
       ),
     },
     textCol("Warehouse", (b) => b.store, { mono: true }),
     // The Bin's quality, not its trucks (26 Nov 2026, user): production picks Bins by moisture and KOR.
-    // Stock from last year has no Lots here, but it kept the quality it had.
+    // Stock from earlier years has no Lots here, but it kept the quality it had.
     ...binQualityColumns<AvailableBin>((b) => [...b.lots, ...b.carried]),
     numCol("Lots", (b) => b.lotCount, { digits: 0 }),
     { ...kgCol("Net stock", (b) => b.kg, { zeroAsDash: true, strong: true }), render: (b) => (b.kg ? <b className="font-semibold">{formatTonnes(b.kg)}</b> : "-") },

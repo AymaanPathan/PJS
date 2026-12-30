@@ -21,15 +21,20 @@ year, and a change to an account applies to all of them.
 
 Earlier years stay open and can still be corrected.
 
-## Stock carried into the next year
+## Stock from earlier years
 
-RCN left in a factory (Central) warehouse's Bins can be brought into the next year, for production: **Production runs › Start a
-production run › Stock from 2026**.
+RCN left in a factory (Central) warehouse's Bins in any earlier year can be moved into this one, for production: **Production runs ›
+Start a production run › Stock from earlier years**. The table has a line for each Bin and year, oldest first.
 
-- An Admin or the Warehouse Incharge brings over all or part of a Bin. The kg leaves the Bin in the old year and is in the same Bin
-  in the new one, with the Bin's moisture and KOR, so it is never counted twice.
+- An Admin or the Warehouse Incharge moves all or part of a line. The kg leaves the Bin in the old year and is in the same Bin
+  in the new one, with its moisture and KOR, so it is never counted twice.
 - It can be put back until production has used it.
-- Only the year just before: 2028 takes what 2027 has left, including what 2027 itself brought from 2026.
+- A Bin already in a production run can be moved too, whatever is left in it. Not while a load from it waits to be weighed: its kg
+  still reads as in the Bin until the Production Incharge enters the day-end weights.
+- 2028 takes from 2026 directly. 2026's RCN that was moved to 2027 first is still listed as 2026's.
+- Once several years' RCN is in one Bin, nobody can tell whose was taken, so the oldest is counted as used first. This changes only
+  the year shown beside the stock, never the Bin's kg.
+- Moved on to another Bin, or dried back into another one, it counts as that Bin's own stock of the year: the year isn't followed there.
 - Not carried: stock in Unit warehouses, and anything already in production (silos, kernels, packed pouches). Those are finished in
   the year they started in.
 
@@ -50,7 +55,8 @@ are the same for all of them.
   once its comment says so, so a failed attempt can be tried again.
 - The migrations are the slow part, so the server builds the next year's empty tables ahead, in the background, when it starts and
   after a year is opened. An empty `y2028` in the database is therefore normal: it isn't open until an Admin opens it.
-- `services/production/carryForward.ts` saves one `YearCarry` row in the new year. The old year's Bin stock reads it from there.
+- `services/production/carryForward.ts` saves one `YearCarry` row in the new year. The old year's Bin stock reads it from there. `fromYear`
+  is the year whose Bin it left, `stockYear` the year it belongs to; `carriedLeft` in the contract works out what is left of each.
 - The rules both sides share are in `packages/contract/src/domain/portalYear.ts` and `yearCarry.ts`.
 - `backend/tests/years.test.ts` opens years on a database of its own and proves they share nothing but accounts and carried stock.
 

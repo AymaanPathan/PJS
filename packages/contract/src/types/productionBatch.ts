@@ -10,7 +10,7 @@ export interface AvailableBin {
   store: string | null;
   /** The Lots in the bin, each tracing back to its truck (or the BKT that brought it): the trucks to open when the bin adds no kg. */
   lots: LotInBin[];
-  /** RCN in it brought over from the year before: no Lots, only kg and the quality it had. */
+  /** RCN of earlier years left in it, oldest first: no Lots, only kg and the quality it had. */
   carried: CarriedStock[];
   /** Current stock (kg), worked out from the procurement Lots in it. */
   kg: number;

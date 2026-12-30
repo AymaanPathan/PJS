@@ -147,14 +147,16 @@ describe("two years side by side", () => {
   });
 });
 
-describe("stock carried into the next year", () => {
+describe("stock moved into a later year", () => {
   const today = new Date().toISOString().slice(0, 10);
-  const carry = (year: string, kg: number) => call("admin", "POST", `${year}/api/production/carry-forward${AT}`, { binCode: BIN, kg, date: today });
+  const carry = (year: string, kg: number, fromYear = 2026, stockYear = fromYear) => call("admin", "POST", `${year}/api/production/carry-forward${AT}`, { binCode: BIN, fromYear, stockYear, kg, date: today });
+  const view = async (year: string) => (await call("admin", "GET", `${year}/api/production/carry-forward${AT}`)).body;
 
   it("leaves the old year's Bin as it enters the new one's, and never more than was there", async () => {
-    expect((await call("admin", "GET", `/api/production/carry-forward${AT}`)).body.fromYear).toBeNull();
+    expect(await view("")).toEqual({ toYear: 2026, bins: [], carried: [] });
     expect((await carry("", 100)).status).toBe(422);
-    expect((await call("admin", "GET", `/2027/api/production/carry-forward${AT}`)).body.bins).toMatchObject([{ binCode: BIN, kg: 1000, inRun: null }]);
+    expect((await view("/2027")).bins).toMatchObject([{ binCode: BIN, fromYear: 2026, stockYear: 2026, kg: 1000, inRun: null }]);
+    expect((await carry("/2027", 100, 2027)).status).toBe(422);
     expect((await carry("/2027", 1000.5)).status).toBe(422);
     expect((await carry("/2027", 600)).status).toBe(201);
     expect([await binKg(""), await binKg("/2027")]).toEqual([400, 600]);
@@ -178,16 +180,37 @@ describe("stock carried into the next year", () => {
     expect((await call("admin", "GET", `/api/production/batches${AT}`)).body).toEqual([]);
   });
 
-  it("goes on year after year: 2028 opens from 2027 and takes only what 2027 has left", async () => {
+  it("2028 takes what every earlier year has left, and still knows whose it is", async () => {
     expect((await call("admin", "POST", "/2027/api/years", { year: 2028 })).body.open).toEqual([2026, 2027, 2028]);
-    expect((await call("admin", "GET", `/2028/api/production/carry-forward${AT}`)).body.bins).toMatchObject([{ binCode: BIN, kg: 600, inRun: "PR-YTF-2027-001" }]);
-    expect((await carry("/2028", 600)).status).toBe(201);
-    expect([await binKg(""), await binKg("/2027"), await binKg("/2028")]).toEqual([400, 0, 600]);
+    // 250 kg of 2027's own beside the 600 moved there from 2026.
+    await db.yearDb(2027).binMove.create({ data: { warehouse: SITE, fromBin: "YT-BIN-02", toBin: BIN, kg: 250, date: new Date("2027-02-01") } });
+    expect((await view("/2028")).bins).toMatchObject([
+      { fromYear: 2027, stockYear: 2026, kg: 600, inRun: "PR-YTF-2027-001" }, { fromYear: 2026, stockYear: 2026, kg: 400, inRun: null }, { fromYear: 2027, stockYear: 2027, kg: 250 },
+    ]);
+    // A load sent to production and not weighed still reads as in the Bin: nothing leaves until it is.
+    const load = await db.yearDb(2027).rcnReceipt.create({ data: { id: "RR-YTF-2027-0001", batchCode: "PR-YTF-2027-001", binCode: BIN, date: "2027-02-02", btmNo: "245", createdById: userId } });
+    expect((await view("/2028")).bins.map((b: { fromYear: number; notWeighed: string[] }) => [b.fromYear, b.notWeighed])).toEqual([[2027, ["245"]], [2026, []], [2027, ["245"]]]);
+    const refused = await carry("/2028", 100, 2027);
+    expect([refused.status, refused.body.error]).toEqual([422, expect.stringContaining("not weighed yet (BTM 245)")]);
+    await db.yearDb(2027).rcnReceipt.delete({ where: { id: load.id } });
+    // Straight from 2026, past 2027; then each year's part of 2027's Bin, never more than its own.
+    expect((await carry("/2028", 400)).status).toBe(201);
+    expect((await carry("/2028", 300, 2027)).status).toBe(422);
+    expect((await carry("/2028", 600, 2027, 2026)).status).toBe(201);
+    expect((await carry("/2028", 250, 2027)).status).toBe(201);
+    expect([await binKg(""), await binKg("/2027"), await binKg("/2028")]).toEqual([0, 0, 1250]);
+    const { bins, carried } = await view("/2028");
+    expect(bins).toEqual([]);
+    const bin = (await call("admin", "GET", `/2028/api/production/batch-bins${AT}`)).body.find((b: { binCode: string }) => b.binCode === BIN);
+    expect(bin.carried).toEqual([{ stockYear: 2026, kg: 1000 }, { stockYear: 2027, kg: 250 }]);
+    // Put back, it returns to the year it left.
+    expect((await call("admin", "DELETE", `/2028/api/production/carry-forward/${carried[0].id}${AT}`)).status).toBe(200);
+    expect([await binKg(""), await binKg("/2027"), await binKg("/2028")]).toEqual([400, 0, 850]);
   }, 60_000);
 
   it("a restart updates every open year and refills nothing", async () => {
     const { updateOpenYears } = await import("../src/services/years.js");
     expect(await updateOpenYears()).toEqual([2027, 2028]);
-    expect(await binKg("/2028")).toBe(600);
+    expect(await binKg("/2028")).toBe(850);
   }, 60_000);
 });

@@ -115,7 +115,8 @@ export function arrivedLots(transfers: TransferRequest[]): ArrivedLot[] {
     });
 }
 
-export interface CarriedStock { fromYear: number; kg: number; moisture?: number; kor?: number }
+/** RCN of an earlier year in a Bin: `stockYear` is the year it belongs to. */
+export interface CarriedStock { stockYear: number; kg: number; moisture?: number; kor?: number }
 
 export interface WarehouseBinStock {
   binCode: string;
@@ -124,7 +125,7 @@ export interface WarehouseBinStock {
   /** The net kg production took out of the bin (IssuedLoad), already taken off kg. */
   issuedKg: number;
   lots: LotInBin[];
-  /** What was brought into it from the year before (yearCarry.ts): kg of the Bin, already counted in kg, with the quality it had. */
+  /** What is left in it of earlier years' RCN, oldest first (yearCarry.ts carriedLeft): already counted in kg, with the quality it had. */
   carried: CarriedStock[];
   /** RCN moved in or out of the bin as a whole — drying, transfers — already counted in kg. */
   movements: BinMovement[];
@@ -197,8 +198,8 @@ export const BIN_MOVEMENT_LABELS: Record<BinMovementKind, string> = {
   lot_back: "Put back from a lot to send",
   bin_out: "Moved to another Bin",
   bin_in: "Moved from another Bin",
-  year_out: "Carried to the next year",
-  year_in: "Carried from the year before",
+  year_out: "Moved to a later year",
+  year_in: "Moved from an earlier year",
 };
 
 export const BIN_HISTORY_LABELS: Record<BinHistoryKind, string> = {

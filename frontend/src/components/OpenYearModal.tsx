@@ -29,7 +29,7 @@ export function OpenYearModal({ year, onClose }: { year: number; onClose: () => 
         <ul className="list-disc space-y-1 pl-4">
           <li>Warehouses, Bins, suppliers and origins are copied from {year - 1}. After that, each year keeps its own lists.</li>
           <li>Everyone signs in with the same username and password.</li>
-          <li>RCN left at the factory in {year - 1} can be brought over when a production run is started in {year}.</li>
+          <li>RCN left at the factory in {year - 1} can be moved to {year} when a production run is started there.</li>
         </ul>
         <p>An opened year can't be removed.</p>
         {error && <Callout tone="danger" text={error} />}

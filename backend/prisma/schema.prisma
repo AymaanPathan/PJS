@@ -3434,11 +3434,14 @@ model BinMove {
   @@index([warehouse])
 }
 
-/// RCN brought from the year before into the same Bin in this year, for production (28 Dec 2026, client). Saved in the new
+/// RCN moved from an earlier year into the same Bin in this year, for production (28 Dec 2026, client). Saved in the new
 /// year only; the old year's stock reads it from here (services/binStock.ts), so the kg is never in both.
 model YearCarry {
   id          Int      @id @default(autoincrement())
+  /// The portal whose Bin it left.
   fromYear    Int
+  /// The year the RCN belongs to: fromYear, or an earlier one it had been moved from (30 Dec 2026).
+  stockYear   Int
   /// The factory site the Bin belongs to.
   warehouse   String
   binCode     String
