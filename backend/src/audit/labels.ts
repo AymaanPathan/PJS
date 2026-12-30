@@ -123,7 +123,7 @@ const FIELDS: Record<string, Record<string, string>> = {
   },
   RcnPallet: { grossKg: "Gross weight (kg)", bags: "Bags", factoryBin: "Production bin", weighedById: "Weighed by", weighedAt: "Weighed at" },
   RcnEmptyPalletStack: { weightKg: "Empty pallets' weight (kg)", count: "Empty pallets weighed" },
-  DayEndWeight: { date: "Day", factoryBin: "Production bin", dustKg: "Dust (kg)", voidsKg: "Voids (kg)", savedById: "Saved by", savedAt: "Saved at" },
+  DayEndWeight: { date: "Day", factoryBin: "Production bin", dustKg: "Dust (kg)", voidsKg: "Voids (kg)", bagsKg: "Jute bags, typed at day end (kg)", savedById: "Saved by", savedAt: "Saved at" },
   DayEndPalletStack: { date: "Day", factoryBin: "Production bin", weightKg: "Empty pallets' weight (kg)", count: "Empty pallets weighed" },
   ProductionBinTakeOut: { date: "Date", factoryBin: "Production bin", kg: "Kg sent to silos", createdById: "Sent by" },
   FactoryBin: { code: "Production bin", warehouse: "Factory", createdById: "Added by" },

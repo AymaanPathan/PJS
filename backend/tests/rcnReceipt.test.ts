@@ -230,6 +230,17 @@ describe("Quality check (Phase 1, step 2): the warehouse asks, the QFS Officer c
     expect((await call("qfs", "PUT", `/api/production/rcn-receipts/${r.id}/issue`, row)).statusCode).toBe(403);
   });
 
+  // 29 Dec 2026, user: the warehouse doesn't know the gross or net, so its form sends neither.
+  it("saves an issue with no gross weight: the Bin gives up nothing until production's weighing says how much", async () => {
+    const binKg = async () => (await call("wi", "GET", "/api/production/batches/RRT-ANA-03B")).json().bins.find((b: { binCode: string }) => b.binCode === "RRT-10").currentKg as number;
+    const r = (await call("wi", "POST", "/api/production/rcn-receipts", { batchCode: "RRT-ANA-03B", date: "2026-07-21", btmNo: "116", binCode: "RRT-10" })).json();
+    const before = await binKg();
+    const saved = await call("wi", "PUT", `/api/production/rcn-receipts/${r.id}/issue`, { rcnType: "Dry RCN", binStatus: "Running", dryBin: "ANA-01", bagsInStock: "644", bags: "644", avgBagKg: "0.69", pallets: "25", avgPalletKg: "71.32" });
+    expect(saved.statusCode, saved.body).toBe(200);
+    expect(saved.json().issue).toMatchObject({ grossKg: "", bagsKg: 444.36, netKg: null });
+    expect(await binKg()).toBe(before);
+  });
+
   // 14 Dec 2026, client: "the stock will reduce once the RCN transfer to Production. It considered once the BTM issued."
   it("takes the load out of its Bin at the issue's net the moment the BTM is issued, and the Dashboard lists the balance after it", async () => {
     const binKg = async () => (await call("wi", "GET", "/api/production/batches/RRT-ANA-03B")).json().bins.find((b: { binCode: string }) => b.binCode === "RRT-10").currentKg as number;
@@ -379,17 +390,18 @@ describe("Weighing (Phase 1, steps 3–4): production's", () => {
     const missing = await day({ emptyPallets: [], dustKg: "925.7" });
     expect(missing.statusCode).toBe(422);
     expect(missing.json().error).toMatch(/empty pallets' weight/);
-    expect((await day({ emptyPallets: [{ weightKg: "300" }], dustKg: "-1" })).json().error).toMatch(/Dust can't be negative/);
+    expect((await day({ emptyPallets: [{ weightKg: "300" }] })).json().error).toMatch(/Enter the total jute bags weight/);
+    expect((await day({ emptyPallets: [{ weightKg: "300" }], bagsKg: "27.3", dustKg: "-1" })).json().error).toMatch(/Dust can't be negative/);
     expect((await day({ factoryBin: "ANA-99", emptyPallets: [{ weightKg: "300" }] })).json().error).toMatch(/No pallet went into production bin ANA-99 on 2026-07-19/);
 
     // Pallets 1 and 3 went into ANA-10, pallet 2 into ANA-03B (corrected above): the load waits for both bins' day-ends.
-    const saved = await day({ emptyPallets: [{ weightKg: "374.3", count: "" }, { weightKg: "", count: "" }], dustKg: "925.7", voidsKg: "" });
+    const saved = await day({ emptyPallets: [{ weightKg: "374.3", count: "" }, { weightKg: "", count: "" }], bagsKg: "27.3", dustKg: "925.7", voidsKg: "" });
     expect(saved.statusCode, saved.body).toBe(200);
     const group = saved.json().dayEnds.find((g: { date: string; factoryBin: string }) => g.date === "2026-07-19" && g.factoryBin === "ANA-10");
     expect(group.record).toMatchObject({ emptyPallets: [{ weightKg: "374.3", count: "" }], dustKg: "925.7", voidsKg: "", savedBy: "pi" });
     expect(await receipt()).toMatchObject({ status: "weighing", weighing: { closed: false, waitingFor: [{ date: "2026-07-19", factoryBin: "ANA-03B" }] } });
 
-    const other = await day({ factoryBin: "ana-03b", emptyPallets: [{ weightKg: "211.2", count: "3" }] });
+    const other = await day({ factoryBin: "ana-03b", emptyPallets: [{ weightKg: "211.2", count: "3" }], bagsKg: "20.15" });
     expect(other.statusCode, other.body).toBe(200);
     // ANA-10: 2308.9 + 964.8 − 42 bags × 0.65 − 374.3 = 2,872.1 in, − 925.7 dust = 1,946.4. ANA-03B: 2270.3 − 20.15 − 211.2 = 2,038.95.
     const bins = other.json().bins;
@@ -408,8 +420,8 @@ describe("Weighing (Phase 1, steps 3–4): production's", () => {
 
   it("writes the day-end weights to the run's history, for the production team", async () => {
     const texts = (await call("pi", "GET", "/api/production/batches/RRT-ANA-03B")).json().history.map((h: { text: string; actor: string }) => `${h.text} · ${h.actor}`);
-    expect(texts).toContain("Day-end weights of production bin ANA-10 on 2026-07-19: empty pallets 374.3 kg, dust 925.7 kg · pi");
-    expect(texts).toContain("Day-end weights of production bin ANA-03B on 2026-07-19: empty pallets 211.2 kg · pi");
+    expect(texts).toContain("Day-end weights of production bin ANA-10 on 2026-07-19: empty pallets 374.3 kg, jute bags 27.3 kg, dust 925.7 kg · pi");
+    expect(texts).toContain("Day-end weights of production bin ANA-03B on 2026-07-19: empty pallets 211.2 kg, jute bags 20.15 kg · pi");
     expect(texts.some((t: string) => /accepted by production/.test(t))).toBe(false);
   });
 });
@@ -472,10 +484,10 @@ describe("The day-end weights take the load out of its warehouse bin", () => {
     try {
       // The load's own 4,911.05 kg are already out of it: 3,400 − 4,911.05.
       expect(await bin()).toMatchObject({ currentKg: -1511.05 });
-      // One more pallet of 100 kg and 1 bag (0.65 kg): 4,911.05 + 99.35.
+      // One more pallet of 100 kg after the day-end is saved: its bags' total is fixed, so all 100 kg come on top of 4,911.05.
       const more = await call("pi", "POST", `/api/production/rcn-receipts/${id}/pallets`, { grossKg: "100", bags: "1", bagsKg: "0.65", factoryBin: "ANA-10" });
       expect(more.statusCode).toBe(422);
-      expect(more.json().error).toMatch(/^This pallet on RR-RRT-2026-0001: Bin RRT-03B holds 3,400 kg, less than this load's 5,010.4 kg\. It can't be taken out of the Bin/);
+      expect(more.json().error).toMatch(/^Not enough RCN in warehouse bin RRT-03B: 5,011\.05 kg needed, 3,400 kg available\./);
       expect((await load()).pallets).toHaveLength(3);
       // Less out of the Bin is never refused, so a Bin already below zero can still be put right.
       expect((await call("pi", "PUT", `/api/production/rcn-pallets/${first.id}`, { grossKg: "2208.9", bags: "30", bagsKg: "19.5", factoryBin: first.factoryBin })).statusCode).toBe(200);
@@ -502,31 +514,20 @@ describe("The day-end weights take the load out of its warehouse bin", () => {
     const r = (await call("wi", "POST", "/api/production/rcn-receipts", { batchCode: "RRT-ANA-03B", date: "2026-07-24", btmNo: "114", binCode: "RRT-10" })).json();
     await call("pi", "POST", `/api/production/rcn-receipts/${r.id}/pallets`, { grossKg: "2308.9", bags: "30", bagsKg: "19.5", factoryBin: "ANA-10" });
     expect((await load("pi", r.id)).status).toBe("weighing");
-    const res = await call("pi", "PUT", `/api/production/batches/RRT-ANA-03B/day-ends`, { date: "2026-07-24", factoryBin: "ANA-10", emptyPallets: [{ weightKg: "80" }] });
+    const res = await call("pi", "PUT", `/api/production/batches/RRT-ANA-03B/day-ends`, { date: "2026-07-24", factoryBin: "ANA-10", emptyPallets: [{ weightKg: "80" }], bagsKg: "19.5" });
     expect(res.statusCode).toBe(200);
     expect(await load("pi", r.id)).toMatchObject({ status: "calibrated", quality: "not_asked" });
   });
 
-  // User, 1 Dec 2026: "Bags Weight (kg) should be manual". It is typed per pallet, and the net is worked out from what was
-  // typed; a pallet weighed before then has none and keeps counting the tally sheet's =J*0.65, so its load doesn't move.
-  it("takes the bags' weight as typed on each pallet, asks for it, and a pallet weighed before it keeps bags × 0.65", async () => {
-    const binOf = async (code: string) => (await call("pi", "GET", "/api/production/batches/RRT-ANA-03B")).json().bins.find((b: { binCode: string }) => b.binCode === code);
-    const r = (await call("wi", "POST", "/api/production/rcn-receipts", { batchCode: "RRT-ANA-03B", date: "2026-07-25", btmNo: "115", binCode: "RRT-10" })).json();
-    const missing = await call("pi", "POST", `/api/production/rcn-receipts/${r.id}/pallets`, { grossKg: "2300", bags: "30", factoryBin: "ANA-10" });
-    expect(missing.statusCode).toBe(422);
-    expect(missing.json().error).toMatch(/Enter the bags weight/);
-
-    const typed = await call("pi", "POST", `/api/production/rcn-receipts/${r.id}/pallets`, { grossKg: "2300", bags: "30", bagsKg: "18", factoryBin: "ANA-10" });
-    expect(typed.statusCode).toBe(201);
-    expect(typed.json().pallets[0]).toMatchObject({ grossKg: "2300", bags: "30", bagsKg: "18" });
-    // A pallet as one weighed before the bags' weight was typed: none stored.
-    await prisma.rcnPallet.create({ data: { rcnReceiptId: r.id, grossKg: "2300", bags: "30", factoryBin: "ANA-10", weighedById: (await prisma.user.findFirstOrThrow({ where: { username: "rrt-pi" } })).id } });
-    expect((await load("pi", r.id)).pallets[1]).toMatchObject({ bags: "30", bagsKg: "" });
-
-    const before = (await binOf("RRT-10")).issuedKg;
-    expect((await call("pi", "PUT", `/api/production/batches/RRT-ANA-03B/day-ends`, { date: "2026-07-25", factoryBin: "ANA-10", emptyPallets: [{ weightKg: "80" }] })).statusCode).toBe(200);
-    // 4,600 gross − (18 typed + 30 × 0.65 = 19.5) − 80 pallets = 4,482.5 kg out of the bin.
-    expect((await binOf("RRT-10")).issuedKg - before).toBeCloseTo(4482.5, 2);
+  // 29 Dec 2026, user: no bags weight per pallet; production types the day's total at day end.
+  it("weighs a pallet without its bags' weight, and takes the day's total jute bags as typed at day end", async () => {
+    const r = (await call("wi", "POST", "/api/production/rcn-receipts", { batchCode: "RRT-ANA-03B", date: "2026-07-28", btmNo: "128", binCode: "RRT-10" })).json();
+    await call("pi", "POST", `/api/production/rcn-receipts/${r.id}/pallets`, { grossKg: "2300", bags: "30", factoryBin: "ANA-10" });
+    expect((await load("pi", r.id)).pallets[0]).toMatchObject({ bags: "30", bagsKg: "" });
+    const day = await call("pi", "PUT", "/api/production/batches/RRT-ANA-03B/day-ends", { date: "2026-07-28", factoryBin: "ANA-10", emptyPallets: [{ weightKg: "80" }], bagsKg: "21" });
+    expect(day.statusCode, day.body).toBe(200);
+    expect(day.json().dayEnds.find((g: { date: string }) => g.date === "2026-07-28")).toMatchObject({ record: { bagsKg: "21" }, totals: { bagsKg: 21, netKg: 2199 } });
+    expect(await load("pi", r.id)).toMatchObject({ weighing: { closed: true, bagsKg: 21, netKg: 2199 } });
   });
 
   it("lets the Factory Manager read the load and change nothing", async () => {

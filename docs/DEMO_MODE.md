@@ -14,7 +14,7 @@ Every demo page has an amber "Demo mode" flag at the top, and the browser tab's 
 
 ## Running a class
 
-1. Open the demo: the "Demo mode" button on the sign-in page, or "Demo mode" at the bottom of the menu.
+1. Open the demo: the "Demo mode" button on the sign-in page, or type the address.
 2. Type a username from the list below and the demo password. The sign-in page is flagged "Demo mode".
 3. To carry on as someone else, click the user's name at the top right and pick another under **Switch user**. No password is asked again.
 

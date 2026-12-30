@@ -5,7 +5,6 @@ import { Button } from "../../components/ui/Button";
 import { inputClass } from "../../components/ui/Input";
 import { api, ApiError } from "../../repository/api";
 import { Pill } from "../../components/ui/Pill";
-import { ProgressBar } from "../../components/ui/ProgressBar";
 import { StatBlock } from "../../components/ui/StatBlock";
 import { StepNav, type StepItem } from "../../components/ui/StepNav";
 import { RcnQualityPill, RcnReceiptStatusPill, formatKg, formatKgDiff } from "../../components/production/batchUi";
@@ -13,7 +12,7 @@ import { MoistureCard } from "../../components/production/MoistureCard";
 import { WeighingCard } from "../../components/production/WeighingCard";
 import { RcnIssueCard } from "../../components/production/RcnIssueCard";
 import { SheetRef } from "../../components/ui/SheetRef";
-import { LOAD_STEPS, firstStepFor, loadStepStatuses, stepsDone, type LoadPermissions, type LoadStepId } from "../../components/production/loadSteps";
+import { LOAD_STEPS, firstStepFor, loadStepStatuses, type LoadPermissions, type LoadStepId } from "../../components/production/loadSteps";
 import { useProductionLogs, useRcnReceipts } from "../../state/rcnReceipts";
 import { CollapsibleCard } from "../../components/ui/CollapsibleCard";
 import { ActivityLog } from "../../components/logs/ActivityLog";
@@ -25,8 +24,8 @@ import type { RcnReceipt } from "@anagroci/contract/types/rcnReceipt";
 const isStep = (v: string | null): v is LoadStepId => LOAD_STEPS.some((s) => s.id === v);
 
 /**
- * One load (RCN receipt) on a page of its own, laid out like a truck's Reception page: where it came from and where each
- * team's step stands at the top, its kg at a glance, then its steps down the side and the picked step's form beside them.
+ * One load (RCN receipt) on a page of its own, laid out like a truck's Reception page: where it came from at the
+ * top, its kg at a glance, then its steps down the side and the picked step's form beside them.
  * One step per client Excel file, each saying which file it replaces (loadSteps.ts). Three teams work on a load side by
  * side (user, 30 Nov 2026), so every step can be opened at any time and each says on its own whose move it is. The page
  * reads itself again on every live update, so one team sees another's step move. The picked step is in the URL (?step=).
@@ -51,14 +50,13 @@ export function RcnReceiptPage() {
   };
   const onChanged = () => void receipts.refetch();
   const statuses = loadStepStatuses(receipt);
-  const done = stepsDone(receipt);
   const asked = params.get("step");
   const step: LoadStepId = isStep(asked) ? asked : firstStepFor(receipt, can);
   const pick = (s: LoadStepId) => setParams((p) => { const next = new URLSearchParams(p); next.set("step", s); return next; }, { replace: true });
   const def = LOAD_STEPS.find((s) => s.id === step)!;
+  const { entered, waitsOn } = statuses[step];
   // Under each step, whose it is and where it stands; its mark says the same at a glance.
   const steps: StepItem<LoadStepId>[] = LOAD_STEPS.map((s) => ({ id: s.id, label: s.label, state: statuses[s.id].state, sub: `${s.team} · ${statuses[s.id].label}` }));
-  const waits = LOAD_STEPS.filter((s) => statuses[s.id].waitsOn).map((s) => ({ step: s.label, who: statuses[s.id].waitsOn! }));
   const runHref = `/production/runs/${encodeURIComponent(code)}?stage=intake`;
 
   return (
@@ -72,38 +70,16 @@ export function RcnReceiptPage() {
       </nav>
 
       <Card>
-        <div className="px-5 py-4 flex flex-col lg:flex-row lg:items-start justify-between gap-5">
-          <div>
-            <p className="text-[11px] font-bold uppercase tracking-wider text-warmstone-500 mb-1.5">RCN receipt · Production run {code}</p>
-            <h1 className="text-2xl font-bold tracking-tight text-warmstone-900 flex flex-wrap items-center gap-3">
-              <span className="font-mono">{receipt.id}</span> <RcnReceiptStatusPill status={receipt.status} />
-              {/* The quality has its own status, beside the kg's: neither waits for the other (30 Nov 2026). */}
-              <span className="inline-flex items-center gap-1.5 text-[12px] font-semibold text-warmstone-500">Quality <RcnQualityPill quality={receipt.quality} /></span>
-            </h1>
-            <p className="text-[13px] text-warmstone-500 mt-1">
-              BTM {receipt.btmNo} · from source bin <span className="font-mono">{receipt.binCode}</span> · {formatDate(receipt.date)}
-            </p>
-          </div>
-          <div className="bg-warmstone-50 border border-warmstone-200 rounded-xl p-4 w-full lg:w-96">
-            <div className="flex items-center justify-between mb-2">
-              <p className="text-[11px] font-bold uppercase tracking-wider text-warmstone-500">Progress</p>
-              <span className="text-[12px] font-semibold text-warmstone-700 tabular-nums">{done} of {LOAD_STEPS.length} steps</span>
-            </div>
-            <ProgressBar value={done} max={LOAD_STEPS.length} label="Steps done" />
-            {/* Each team's move, side by side: no step waits for another (30 Nov 2026). */}
-            {waits.length === 0 ? (
-              <p className="mt-2 text-[13px] font-semibold text-warmstone-900">Every step is done.</p>
-            ) : (
-              <ul className="mt-2 space-y-1">
-                {waits.map((w) => (
-                  <li key={w.step} className="flex items-start gap-1.5 text-[12px] text-warmstone-700">
-                    <span aria-hidden="true" className="material-symbols-outlined text-[16px] text-ambernut-700">schedule</span>
-                    <span><span className="font-semibold text-warmstone-900">{w.step}:</span> {w.who}</span>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </div>
+        <div className="px-5 py-4">
+          <p className="text-[11px] font-bold uppercase tracking-wider text-warmstone-500 mb-1.5">RCN receipt · Production run {code}</p>
+          <h1 className="text-2xl font-bold tracking-tight text-warmstone-900 flex flex-wrap items-center gap-3">
+            <span className="font-mono">{receipt.id}</span> <RcnReceiptStatusPill status={receipt.status} />
+            {/* The quality has its own status, beside the kg's: neither waits for the other (30 Nov 2026). */}
+            <span className="inline-flex items-center gap-1.5 text-[12px] font-semibold text-warmstone-500">Quality <RcnQualityPill quality={receipt.quality} /></span>
+          </h1>
+          <p className="text-[13px] text-warmstone-500 mt-1">
+            BTM {receipt.btmNo} · from source bin <span className="font-mono">{receipt.binCode}</span> · {formatDate(receipt.date)}
+          </p>
         </div>
       </Card>
 
@@ -120,6 +96,12 @@ export function RcnReceiptPage() {
               <div className="min-w-0">
                 <CardTitle>{def.label}</CardTitle>
                 <p className="text-[12px] text-warmstone-500 mt-0.5">{def.hint}</p>
+                {/* Every team sees who entered a step and whose move is next (user, 29 Dec 2026), on the step itself. */}
+                {(entered || waitsOn) && (
+                  <p className="text-[12px] text-warmstone-700 mt-0.5">
+                    {[entered && `Entered by ${entered.by}, ${formatDateTime(entered.at)}`, waitsOn && `Next: ${waitsOn}`].filter(Boolean).join(" · ")}
+                  </p>
+                )}
               </div>
               <Pill tone={statuses[step].tone} label={statuses[step].label} />
             </div>
@@ -171,13 +153,14 @@ function LoadFigures({ receipt }: { receipt: RcnReceipt }) {
   const issued = receipt.issue?.netKg ?? null;
   const diff = issueDifference(issued, t);
   return (
-    <div className="grid grid-cols-2 md:grid-cols-4 xl:grid-cols-7 gap-4">
+    <div className={`grid grid-cols-2 md:grid-cols-4 ${issued === null ? "xl:grid-cols-5" : "xl:grid-cols-7"} gap-4`}>
       <StatBlock icon="pallet" label="Pallets" value={String(t.pallets)} sub={`${t.bags.toLocaleString("en-US")} bags`} />
       <StatBlock icon="scale" label="Gross" value={t.pallets ? formatKg(t.grossKg) : "-"} />
       <StatBlock icon="remove" label="Pallets + bags" value={closed ? formatKg(t.bagsKg + t.palletKg) : pending ? "Pending" : "-"} sub={closed ? undefined : "after the day-end weights"} />
-      <StatBlock icon="outbox" label="Net issued" value={issued === null ? "-" : formatKg(issued)} sub={issued === null ? "not entered yet" : "by the warehouse"} />
+      {/* Only the client's uploaded report gives a net issued: the warehouse doesn't weigh the load (29 Dec 2026). */}
+      {issued !== null && <StatBlock icon="outbox" label="Net issued" value={formatKg(issued)} sub="by the warehouse" />}
       <StatBlock icon="inventory_2" label="Net received" value={closed ? formatKg(t.netKg) : pending ? "Pending" : "-"} sub={closed ? "out of the warehouse bin" : pending ? "after the day-end weights" : undefined} />
-      <StatBlock icon="compare_arrows" label="Difference" value={diff === null ? (issued !== null && !closed ? "Pending" : "-") : formatKgDiff(diff)} sub={diff === null ? "received − issued" : diff === 0 ? "issued = received" : diff > 0 ? "more received than issued" : "less received than issued"} />
+      {issued !== null && <StatBlock icon="compare_arrows" label="Difference" value={diff === null ? (!closed ? "Pending" : "-") : formatKgDiff(diff)} sub={diff === null ? "received − issued" : diff === 0 ? "issued = received" : diff > 0 ? "more received than issued" : "less received than issued"} />}
       {own
         ? <StatBlock icon="move_down" label="In the silos" value={formatKg(t.toSilosKg)} sub={`dust ${formatKg(t.dustKg)} · voids ${formatKg(t.voidsKg)}`} tone="success" />
         : <StatBlock

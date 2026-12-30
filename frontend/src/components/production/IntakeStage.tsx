@@ -5,6 +5,7 @@ import { DataTable, type Column } from "../ui/DataTable";
 import { EmptyState } from "../ui/EmptyState";
 import { FilterBar } from "../ui/FilterBar";
 import { Modal } from "../ui/Modal";
+import { Pill } from "../ui/Pill";
 import { useTableSearch } from "../ui/useTableSearch";
 import { PRODUCTION_PAGE_SIZE, grouped, inDetails, dateCol, kgCol, numCol, statusCol, textCol } from "./columns";
 import { RcnQualityPill, RcnReceiptStatusPill, formatKgDiff } from "./batchUi";
@@ -28,11 +29,11 @@ function moistureWord(r: RcnReceipt): string | null {
 
 /**
  * One row per load, as the client's "1. RCN Receipts" register reads (date, BTM, source bin, production bin, gross, net),
- * plus where each team's step stands: its quality (warehouse and QFS) and its kg (production), side by side, since neither
- * waits for the other (30 Nov 2026). The kg are the server's (receipt.weighing); a net only once the empty pallets are
+ * plus where each team's step stands, in the order of the steps: its kg (production), its quality (warehouse and QFS), its
+ * issue (warehouse). The kg are the server's (receipt.weighing); a net only once the empty pallets are
  * known (its production bins' day-end weights), since before then there is no tare yet.
  */
-function loadColumns(): Column<RcnReceipt>[] {
+function loadColumns(rows: RcnReceipt[]): Column<RcnReceipt>[] {
   return [
     // On the table: what tells loads apart and where each team stands. The rest is in the row's details.
     grouped(textCol("RCN receipt", (r) => r.id, { mono: true, strong: true }), "Load"),
@@ -40,8 +41,6 @@ function loadColumns(): Column<RcnReceipt>[] {
     grouped(textCol("BTM No", (r) => r.btmNo), "Load"),
     grouped(textCol("Source bin", (r) => r.binCode, { mono: true }), "Load"),
     inDetails(textCol("Crop year", (r) => r.cropYear), "Load"),
-    grouped(statusCol("Quality", (r) => RCN_QUALITY_STATUS_LABELS[r.quality], (r) => <RcnQualityPill quality={r.quality} />), "Quality"),
-    inDetails(textCol("Moisture", moistureWord), "Quality"),
     grouped(statusCol("Weighing", (r) => RCN_RECEIPT_STATUS_LABELS[r.status], (r) => <RcnReceiptStatusPill status={r.status} />), "Weighing"),
     inDetails(textCol("Production bin", (r) => [...new Set(r.pallets.map((p) => p.factoryBin))].join(", "), { mono: true }), "Weighing"),
     inDetails(numCol("Pallets", (r) => r.pallets.length), "Weighing"),
@@ -49,9 +48,14 @@ function loadColumns(): Column<RcnReceipt>[] {
     inDetails(kgCol("Gross", (r) => (r.pallets.length ? r.weighing.grossKg : null)), "Weighing"),
     // The net once the empty pallets are known (its production bins' day-end weights); before then it would include their wood.
     grouped(kgCol("Net", (r) => (r.weighing.closed ? r.weighing.netKg : null), { strong: true, pending: (r) => r.pallets.length > 0 && !r.weighing.closed }), "Weighing"),
-    // The warehouse's net issued against production's net received (the client's transfer-to-production report).
-    inDetails(kgCol("Net issued", (r) => r.issue?.netKg ?? null), "Weighing"),
-    inDetails(textCol("Diff in issue", (r) => { const d = issueDifference(r.issue?.netKg ?? null, r.weighing); return d === null ? "" : formatKgDiff(d); }), "Weighing"),
+    grouped(statusCol("Quality", (r) => RCN_QUALITY_STATUS_LABELS[r.quality], (r) => <RcnQualityPill quality={r.quality} />), "Quality"),
+    inDetails(textCol("Moisture", moistureWord), "Quality"),
+    grouped(statusCol("Issue", (r) => (r.issue ? "Issued" : "Not issued"), (r) => <Pill tone={r.issue ? "entry" : "system"} label={r.issue ? "Issued" : "Not issued"} />), "Issue to production"),
+    // The warehouse's net issued against production's net received: only loads from the client's uploaded report have one.
+    ...(!rows.some((r) => typeof r.issue?.netKg === "number") ? [] : [
+      inDetails(kgCol("Net issued", (r: RcnReceipt) => r.issue?.netKg ?? null), "Issue to production"),
+      inDetails(textCol("Diff in issue", (r: RcnReceipt) => { const d = issueDifference(r.issue?.netKg ?? null, r.weighing); return d === null ? "" : formatKgDiff(d); }), "Issue to production"),
+    ]),
     inDetails({ ...numCol("Steps", stepsDone), render: (r) => `${stepsDone(r)} of ${LOAD_STEPS.length}` }, "Load"),
   ];
 }
@@ -105,7 +109,7 @@ export function IntakeStage({ run, receipts, can, onChanged }: { run: BatchDetai
             </select>
             <span className="text-[12px] text-warmstone-500">{shown.length} of {receipts.length}</span>
           </FilterBar>}
-            columns={loadColumns()}
+            columns={loadColumns(receipts)}
             rows={shown}
             keyFn={(r) => r.id}
             details={{ title: (r) => `${r.id} · BTM ${r.btmNo}` }}

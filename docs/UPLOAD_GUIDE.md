@@ -171,7 +171,8 @@ does what the warehouse does on screen, through the same rules:
 2. **Records the load** (BTM + Source Bin + Date).
 3. **Saves the load's issue** (RCN, Bin Status, DRY BIN, bags, empty-bag and pallet weights, gross, remarks) with the
    issue form's own rules: a value the form requires that is blank refuses the row. Bag Wt, Pallet Weight and Net are
-   kept only where they differ from the sheet's own formula (typed over), as on the form.
+   kept only where they differ from the sheet's own formula (typed over).
+   The gross and net come only from this file: the form on screen asks for neither, as production weighs the load.
 
 - **DRY BIN is production's bin** (files 1–4 call it "BIN No", e.g. ANA-01): kept as text on the issue, never a master.
 - **Warnings, saved anyway:** the same BTM on several rows (13 BTMs in the real file, mostly one slip for several bins);

@@ -71,7 +71,6 @@ export function NewProductionRunPage() {
         <span>
           <span className="block font-mono font-semibold">{b.binCode}</span>
           {b.carried.length > 0 && <span className="block font-sans text-[11px] font-semibold text-warmstone-500">Includes {formatKg(b.carried.reduce((a, c) => a + c.kg, 0))} from {b.carried[0]!.fromYear}</span>}
-          {b.lotsKept > 0 && <span className="block text-[11px] font-semibold text-ambernut-700">{b.lotsKept} Lot{b.lotsKept === 1 ? " is" : "s are"} being kept in the warehouse and {b.lotsKept === 1 ? "isn't" : "aren't"} counted</span>}
         </span>
       ),
     },

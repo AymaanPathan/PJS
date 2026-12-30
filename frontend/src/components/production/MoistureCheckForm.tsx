@@ -4,7 +4,7 @@ import { Button } from "../ui/Button";
 import { Field, Input, ProblemText } from "../ui/Input";
 import { api, ApiError } from "../../repository/api";
 import {
-  DEFAULT_SAMPLE_G, moistureCheckProblems, qualityFigures, type RcnCheckPoint, type MoistureDecision, type MoistureField,
+  DEFAULT_SAMPLE_G, cutTestSum, moistureCheckProblems, qualityFigures, type RcnCheckPoint, type MoistureDecision, type MoistureField,
 } from "@anagroci/contract/domain/rcnReceipt";
 import type { MoistureCheckInput } from "@anagroci/contract/types/rcnReceipt";
 
@@ -25,6 +25,19 @@ export const SHEET_FIELDS: { key: keyof MoistureCheckInput & MoistureField; labe
   { key: "shellG", label: "Shell (g)" },
   { key: "fruitWasteG", label: "Fruit Waste (g)" },
 ];
+
+/**
+ * The cut test's parts added up against the sample they were cut from (contract cutTestSum). `entering`: while the form is
+ * being filled, parts still blank are "still to enter", not a mismatch; more than the sample is one at once.
+ */
+export function CutTestTotal({ values, entering }: { values: Parameters<typeof cutTestSum>[0]; entering?: boolean }) {
+  const s = cutTestSum(values);
+  if (!s) return null;
+  const g = (n: number) => `${n.toLocaleString("en-US", { maximumFractionDigits: 2 })} g`;
+  if (s.warning && !(entering && !s.complete && s.totalG < s.sampleG)) return <ProblemText problem={{ message: s.warning, soft: true }} />;
+  const left = Math.round((s.sampleG - s.totalG) * 100) / 100;
+  return <p className="text-[12px] text-warmstone-500 mt-1 tabular-nums">Parts: {g(s.totalG)} of the {g(s.sampleG)} sample{left > 0 ? ` · ${g(left)} still to enter` : ""}.</p>;
+}
 
 /** The sheet's formula columns, worked out with its own factor (contract qualityFigures); "-" until their parts are in. */
 export function FiguresRow({ values }: { values: Parameters<typeof qualityFigures>[0] }) {
@@ -87,6 +100,7 @@ export function MoistureCheckForm({ receiptId, point = "intake", direct, onSaved
           </Field>
         ))}
       </div>
+      <CutTestTotal values={v} entering />
 
       <div>
         <p className="text-[12px] font-semibold text-warmstone-700 mb-1.5">Worked out</p>

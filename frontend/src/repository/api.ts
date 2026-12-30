@@ -26,7 +26,7 @@ import type { SiloSize } from "@anagroci/contract/domain/calibration";
 import type { PackedOutInput, PackingData, PackingInput } from "@anagroci/contract/domain/packing";
 import type { TraceabilityData } from "@anagroci/contract/domain/traceability";
 import type { MoistureCheckInput, RcnIssueInput, RcnPalletInput, RcnReceipt, RcnReceiptInput } from "@anagroci/contract/types/rcnReceipt";
-import type { BinStockReport, DayEndInput, ProductionBinsView, TakeOutInput } from "@anagroci/contract/types/productionBins";
+import type { BinStockReport, DayEndInput, DayEndSummary, ProductionBinsView, TakeOutInput } from "@anagroci/contract/types/productionBins";
 import type { PortalYears } from "@anagroci/contract/domain/portalYear";
 import type { CarryForwardView, YearCarryDraft } from "@anagroci/contract/domain/yearCarry";
 import type { DemoPeople } from "@anagroci/contract/types/demo";
@@ -625,6 +625,8 @@ export const api = {
   /** A run's production bins (1 Dec 2026): each day's day-end weights per production bin, each bin's stock, its take-outs. */
   getBinStockReport: () => request<BinStockReport>(prod("/production/bin-stock")),
   getProductionBins: (batchCode: string) => request<ProductionBinsView>(prod(`/production/batches/${encodeURIComponent(batchCode)}/production-bins`)),
+  /** What production weighed at day end, for the warehouse team to read. */
+  getDayEndSummary: (batchCode: string) => request<DayEndSummary>(prod(`/production/batches/${encodeURIComponent(batchCode)}/day-ends`)),
   saveDayEnd: (batchCode: string, d: DayEndInput) =>
     request<ProductionBinsView>(prod(`/production/batches/${encodeURIComponent(batchCode)}/day-ends`), { method: "PUT", body: JSON.stringify(d) }),
   addTakeOut: (batchCode: string, t: TakeOutInput) =>

@@ -141,6 +141,8 @@ export function useProductionPermissions() {
     isAdmin: role === "admin",
     /** See the production bins: their stock, day-end weights and take-outs (the production team and Admin; not the QFS Officer). */
     productionBins: canSeeFactory(role),
+    /** Read the day-end weights as a summary (user, 29 Dec 2026): the warehouse team, who don't see the production bins themselves. */
+    dayEndSummary: intake && !canSeeFactory(role),
     /** Read production's log and a load's history (Admin / Production Incharge, 1 Dec 2026). */
     readLogs: canReadProductionLogs(role),
   };

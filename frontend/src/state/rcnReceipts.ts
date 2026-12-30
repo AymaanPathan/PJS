@@ -3,7 +3,7 @@ import { api } from "../repository/api";
 import type { RcnReceipt } from "@anagroci/contract/types/rcnReceipt";
 import type { ChangeLogRecord } from "@anagroci/contract/types/changeLog";
 import type { ByProductsView } from "@anagroci/contract/types/lots";
-import type { BinStockReport, ProductionBinsView } from "@anagroci/contract/types/productionBins";
+import type { BinStockReport, DayEndSummary, ProductionBinsView } from "@anagroci/contract/types/productionBins";
 import { useLoaded, type Loaded, type LoadOptions } from "./useLoaded";
 import { useProductionFactory } from "./productionFactory";
 import { useLiveVersion } from "./LiveUpdates";
@@ -34,6 +34,13 @@ export function useProductionBins(batchCode: string, options?: LoadOptions): { v
   const live = useLiveVersion();
   const loaded = useLoaded(async () => [await api.getProductionBins(batchCode)], [batchCode, useProductionFactory().factory], { ...options, reloadOn: `${options?.reloadOn ?? ""}:${live}` });
   return { view: loaded.rows[0] ?? null, loading: loaded.loading, error: loaded.error, refetch: loaded.refetch };
+}
+
+/** A run's day-end weights as the warehouse team reads them, read again on every live update. */
+export function useDayEndSummary(batchCode: string): { summary: DayEndSummary | null; loading: boolean; error: string | null } {
+  const live = useLiveVersion();
+  const loaded = useLoaded(async () => [await api.getDayEndSummary(batchCode)], [batchCode, useProductionFactory().factory], { reloadOn: String(live) });
+  return { summary: loaded.rows[0] ?? null, loading: loaded.loading, error: loaded.error };
 }
 
 /** The factory's list of production bins (8 Dec 2026), read again on every live update so a bin added on another screen shows. */

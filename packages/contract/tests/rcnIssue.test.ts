@@ -22,11 +22,18 @@ describe("the warehouse's issue of a load (transfer-to-production report)", () =
   // 7 Dec 2026, user: "all the fields are mandatory ... remark is optional".
   it("needs every typed value but the remarks; the worked-out figures fill themselves", () => {
     const p = rcnIssueProblems({});
-    expect(Object.keys(p).sort()).toEqual(["avgBagKg", "avgPalletKg", "bags", "bagsInStock", "binStatus", "dryBin", "grossKg", "pallets", "rcnType"]);
+    expect(Object.keys(p).sort()).toEqual(["avgBagKg", "avgPalletKg", "bags", "bagsInStock", "binStatus", "dryBin", "pallets", "rcnType"]);
     expect(Object.values(p).every((x) => x && !x.soft)).toBe(true);
     expect(rcnIssueError({ ...btm1001, rcnType: "" })).toMatch(/Choose the rcn/);
     // An undried load was never in a drying bin.
     expect(rcnIssueProblems({ ...btm1001, rcnType: "Undried RCN", dryBin: "" })).toEqual({});
+  });
+
+  // 29 Dec 2026, user: "warehouse dont know gross weight and net weight".
+  it("saves without a gross weight, and then has no net of its own", () => {
+    const { grossKg: _gross, ...typed } = btm1001;
+    expect(rcnIssueProblems(typed)).toEqual({});
+    expect(rcnIssueFigures(typed)).toEqual({ bagsKg: 444.36, palletKg: 1783, netKg: null });
   });
 
   it("a figure typed over the worked-out one wins, and the net comes off the bags weight in force", () => {
