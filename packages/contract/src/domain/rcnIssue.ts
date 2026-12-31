@@ -52,6 +52,22 @@ export const RCN_ISSUE_FIELDS: readonly RcnIssueField[] = [
   "bagsKgTyped", "palletKgTyped", "netKgTyped", "remarks",
 ];
 
+/**
+ * What a new issue starts with (user, 31 Dec 2026): the usual load is dry RCN from a running bin, dried in the bin it comes
+ * from. Only a start: each can be changed before saving, and a saved issue keeps its own values.
+ */
+export function newRcnIssue(sourceBin: string): RcnIssueValues {
+  const blank = Object.fromEntries(RCN_ISSUE_FIELDS.map((f) => [f, ""])) as unknown as RcnIssueValues;
+  return { ...blank, rcnType: "Dry RCN", binStatus: "Running", dryBin: sourceBin };
+}
+
+/** Changes the RCN type; the filled-in dry bin goes with it, as undried RCN has none. A dry bin the user typed is left alone. */
+export function withRcnType(v: RcnIssueValues, rcnType: string, sourceBin: string): RcnIssueValues {
+  const next = { ...v, rcnType };
+  if (!rcnIssueRequired("dryBin", next)) return v.dryBin === sourceBin ? { ...next, dryBin: "" } : next;
+  return v.rcnType !== rcnType && !v.dryBin.trim() ? { ...next, dryBin: sourceBin } : next;
+}
+
 /** Each field as the sheet's column names it, for messages and labels. */
 export const RCN_ISSUE_LABELS: Record<RcnIssueField, string> = {
   rcnType: "RCN", binStatus: "Bin status", dryBin: "Dry bin", bagsInStock: "Bags in stock after drying",

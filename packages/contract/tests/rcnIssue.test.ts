@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { issueDifference, rcnIssueError, rcnIssueFigures, rcnIssueProblems, rcnIssueWorkedOut, type RcnIssueValues } from "../src/domain/rcnIssue.js";
+import { issueDifference, newRcnIssue, withRcnType, rcnIssueError, rcnIssueFigures, rcnIssueProblems, rcnIssueWorkedOut, type RcnIssueValues } from "../src/domain/rcnIssue.js";
 
 // The client's transfer-to-production report, first row: BTM 1001 from BIN-013, dried in ANA-01.
 const btm1001: Partial<RcnIssueValues> = {
@@ -66,5 +66,26 @@ describe("the warehouse's issue of a load (transfer-to-production report)", () =
     expect(issueDifference(41013.83, { closed: true, netKg: 40690.13 })).toBe(-323.7);
     expect(issueDifference(null, { closed: true, netKg: 44720 })).toBeNull();
     expect(issueDifference(44434.9, { closed: false, netKg: 0 })).toBeNull();
+  });
+});
+
+// 31 Dec 2026, user: RCN, bin status and dry bin are filled in from the start, and can be changed.
+describe("a new issue's defaults", () => {
+  it("starts as dry RCN, running, dried in the source bin, with the rest blank", () => {
+    const { rcnType, binStatus, dryBin, ...rest } = newRcnIssue("BIN-011");
+    expect([rcnType, binStatus, dryBin]).toEqual(["Dry RCN", "Running", "BIN-011"]);
+    expect(Object.values(rest).every((x) => x === "")).toBe(true);
+  });
+
+  it("never saves the filled-in dry bin on undried RCN, and puts it back on dry", () => {
+    const undried = withRcnType(newRcnIssue("BIN-011"), "Undried RCN", "BIN-011");
+    expect(undried).toMatchObject({ rcnType: "Undried RCN", dryBin: "" });
+    expect(withRcnType(undried, "Dry RCN", "BIN-011").dryBin).toBe("BIN-011");
+  });
+
+  it("leaves a dry bin the user typed alone", () => {
+    const typed = { ...newRcnIssue("BIN-011"), dryBin: "ANA-80" };
+    expect(withRcnType(typed, "Undried RCN", "BIN-011").dryBin).toBe("ANA-80");
+    expect(withRcnType(typed, "Dry RCN", "BIN-011").dryBin).toBe("ANA-80");
   });
 });
