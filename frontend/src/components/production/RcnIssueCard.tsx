@@ -8,8 +8,8 @@ import { formatKg, formatKgDiff } from "./batchUi";
 import { api, ApiError } from "../../repository/api";
 import { formatDateTime } from "@anagroci/contract/domain/dateFormat";
 import {
-  ISSUE_BIN_STATUSES, RCN_ISSUE_FIELDS, RCN_ISSUE_LABELS, RCN_TYPES, issueDifference, rcnIssueProblems,
-  rcnIssueRequired, rcnIssueWorkedOut, type RcnIssueField, type RcnIssueValues,
+  ISSUE_BIN_STATUSES, RCN_ISSUE_FIELDS, RCN_ISSUE_LABELS, RCN_TYPES, issueDifference, newRcnIssue, rcnIssueProblems,
+  rcnIssueRequired, rcnIssueWorkedOut, withRcnType, type RcnIssueField, type RcnIssueValues,
 } from "@anagroci/contract/domain/rcnIssue";
 import type { RcnReceipt } from "@anagroci/contract/types/rcnReceipt";
 
@@ -24,8 +24,6 @@ type TypedField = "palletKgTyped";
 const WORKED_OUT: Record<TypedField, { figure: "palletKg"; how: string }> = {
   palletKgTyped: { figure: "palletKg", how: "pallets × average pallet weight" },
 };
-
-const emptyValues = (): RcnIssueValues => Object.fromEntries(RCN_ISSUE_FIELDS.map((f) => [f, ""])) as unknown as RcnIssueValues;
 
 /**
  * The warehouse's issue of the load to production: its row of the client's "Factory Warehouse RCN Transfer to Production
@@ -83,7 +81,7 @@ export function RcnIssueCard({ receipt, canEdit, onChanged }: { receipt: RcnRece
 }
 
 function IssueForm({ receipt, onDone }: { receipt: RcnReceipt; onDone: (saved: boolean) => void }) {
-  const start = receipt.issue ? (Object.fromEntries(RCN_ISSUE_FIELDS.map((f) => [f, receipt.issue![f] ?? ""])) as unknown as RcnIssueValues) : emptyValues();
+  const start = receipt.issue ? (Object.fromEntries(RCN_ISSUE_FIELDS.map((f) => [f, receipt.issue![f] ?? ""])) as unknown as RcnIssueValues) : newRcnIssue(receipt.binCode);
   const [v, setV] = useState<RcnIssueValues>(start);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -117,10 +115,10 @@ function IssueForm({ receipt, onDone }: { receipt: RcnReceipt; onDone: (saved: b
       <Input numeric value={v[f]} onChange={(e) => set(f)(e.target.value)} placeholder={placeholder} />
     </Field>
   );
-  const choice = (f: "rcnType" | "binStatus", options: readonly string[]) => (
+  const choice = (f: "rcnType" | "binStatus", options: readonly string[], onChange: (value: string) => void = set(f)) => (
     <div>
       <span className="block text-[12px] font-semibold text-warmstone-700 mb-1.5">{label(f)}</span>
-      <SearchSelect id={`issue-${f}-${receipt.id}`} value={v[f]} options={options} onChange={set(f)} clearable={false} aria-label={RCN_ISSUE_LABELS[f]} />
+      <SearchSelect id={`issue-${f}-${receipt.id}`} value={v[f]} options={options} onChange={onChange} clearable={false} aria-label={RCN_ISSUE_LABELS[f]} />
       {problemOf(f) && <ProblemText problem={problemOf(f)!} />}
     </div>
   );
@@ -134,9 +132,9 @@ function IssueForm({ receipt, onDone }: { receipt: RcnReceipt; onDone: (saved: b
   return (
     <form onSubmit={submit} className="space-y-5" noValidate>
       <FormSection title="Load">
-        {choice("rcnType", RCN_TYPES)}
+        {choice("rcnType", RCN_TYPES, (value) => setV((x) => withRcnType(x, value, receipt.binCode)))}
         {choice("binStatus", ISSUE_BIN_STATUSES)}
-        <Field label={label("dryBin")} hint={rcnIssueRequired("dryBin", v) ? "The bin it dried in." : "Not needed: undried RCN never was in a drying bin."} problem={problemOf("dryBin")}>
+        <Field label={label("dryBin")} hint={rcnIssueRequired("dryBin", v) ? "The bin it dried in. Filled in with the source bin; change it if it dried in another." : "Not needed: undried RCN never was in a drying bin."} problem={problemOf("dryBin")}>
           <Input value={v.dryBin} onChange={(e) => set("dryBin")(e.target.value)} placeholder="e.g. ANA-03B-DRY" />
         </Field>
       </FormSection>
